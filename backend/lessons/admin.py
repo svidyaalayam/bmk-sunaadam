@@ -107,7 +107,16 @@ class ExerciseSectionInline(admin.StackedInline):
     extra = 1
     ordering = ("position",)
     autocomplete_fields = ("ragam",)
-    fields = ("title", "description", "ragam", "no_talam", "notes", "lyrics", "position")
+    fields = (
+        "title",
+        "description",
+        "ragam",
+        "no_talam",
+        "start_notes_gap",
+        "notes",
+        "lyrics",
+        "position",
+    )
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "ragam":
@@ -289,6 +298,7 @@ def _exercise_to_export_dict(exercise):
                 "description": s.description,
                 "ragam_name": s.ragam.name if s.ragam_id else None,
                 "no_talam": s.no_talam,
+                "start_notes_gap": s.start_notes_gap,
                 "notes": s.notes,
                 "lyrics": s.lyrics,
                 "position": s.position,
@@ -362,6 +372,7 @@ def _import_exercise_from_dict(data):
             description=sec_data.get("description", ""),
             ragam=section_ragam,
             no_talam=sec_data.get("no_talam", False),
+            start_notes_gap=sec_data.get("start_notes_gap", 0),
             notes=sec_data.get("notes", ""),
             lyrics=sec_data.get("lyrics", ""),
             position=sec_data.get("position", 0),

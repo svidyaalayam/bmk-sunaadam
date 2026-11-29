@@ -320,6 +320,7 @@ class MusicClassAndHomeworkApiTests(TestCase):
             notes="S R G M",
             ragam=ragam,
             no_talam=True,
+            start_notes_gap=2,
         )
 
         curriculum = self.client.get("/api/curriculum/")
@@ -333,6 +334,7 @@ class MusicClassAndHomeworkApiTests(TestCase):
         self.assertEqual(exercise["sections"][0]["ragamId"], ragam.id)
         self.assertEqual(exercise["sections"][0]["ragamName"], "Section Ragam")
         self.assertTrue(exercise["sections"][0]["noTalam"])
+        self.assertEqual(exercise["sections"][0]["startNotesGap"], 2)
         self.assertEqual(
             exercise["sections"][0]["swaraIntervals"],
             melakarta.swara_intervals,
@@ -340,10 +342,12 @@ class MusicClassAndHomeworkApiTests(TestCase):
         exported = _exercise_to_export_dict(self.exercise)
         self.assertEqual(exported["sections"][0]["ragam_name"], ragam.name)
         self.assertTrue(exported["sections"][0]["no_talam"])
+        self.assertEqual(exported["sections"][0]["start_notes_gap"], 2)
         imported = _import_exercise_from_dict(exported)
         imported_section = imported.sections.get(title="Pallavi")
         self.assertEqual(imported_section.ragam, ragam)
         self.assertTrue(imported_section.no_talam)
+        self.assertEqual(imported_section.start_notes_gap, 2)
 
     def test_admin_creates_class_and_class_membership_is_scoped(self):
         self.client.force_login(self.admin)

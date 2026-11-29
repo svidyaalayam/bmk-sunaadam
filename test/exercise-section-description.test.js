@@ -48,6 +48,115 @@ test("no-Talam sections use one note per column and are not expanded to a Talam 
   assert.equal(sequenceSchedule[0].noTalam, true);
   assert.equal(sequenceSchedule[0].notesPerBeat, 1);
   assert.equal(buildSectionRows(sequenceSchedule[0].notes)[0].length, 7);
+
+  const noTalamGapSchedule = buildTableSchedule(
+    [{
+      ...section,
+      noTalam: true,
+      startNotesGap: 2,
+      notes: parseCarnaticNotes("S R"),
+    }],
+    8,
+    [true, true, true, true],
+    60,
+  );
+  assert.deepEqual(noTalamGapSchedule[0].notes, [";", ";", "S", "R"]);
+});
+
+test("start-notes gaps are only used when playback starts with that session", () => {
+  const sections = [
+    {
+      id: "first",
+      title: "First",
+      notes: parseCarnaticNotes("S R"),
+      lyrics: [],
+    },
+    {
+      id: "second",
+      title: "Second",
+      startNotesGap: 3,
+      notes: parseCarnaticNotes("G M"),
+      lyrics: [],
+    },
+  ];
+  const sequence = [
+    { id: "first-step", sectionIds: ["first"], notesPerBeat: 4, repeatCount: 1 },
+    { id: "second-step", sectionIds: ["second"], notesPerBeat: 4, repeatCount: 2 },
+  ];
+
+  const playbackSchedule = buildTableSchedule(
+    sections,
+    8,
+    [true, true, true, true],
+    60,
+    sequence,
+    1,
+    true,
+    false,
+  );
+
+  const displaySchedule = buildTableSchedule(
+    sections,
+    8,
+    [true, true, true, true],
+    60,
+    sequence,
+    1,
+    false,
+    false,
+  );
+
+  assert.equal(playbackSchedule.length, 3);
+  assert.deepEqual(playbackSchedule[0].notes, ["S", "R"]);
+  assert.deepEqual(playbackSchedule[1].notes, ["G", "M"]);
+  assert.deepEqual(playbackSchedule[1].nonRepeatingNoteIndices, []);
+  assert.deepEqual(playbackSchedule[2].notes, ["G", "M"]);
+  assert.deepEqual(playbackSchedule[2].nonRepeatingNoteIndices, []);
+  assert.deepEqual(displaySchedule[1].notes, ["G", "M"]);
+  assert.deepEqual(displaySchedule[1].displayNotes, ["G", "M"]);
+  assert.deepEqual(displaySchedule[1].displayNonRepeatingNoteIndices, []);
+  assert.deepEqual(displaySchedule[1].audioToDisplayNoteIndices, [0, 1]);
+  assert.equal(displaySchedule[1].repeatCount, 2);
+
+  const standaloneSchedule = buildTableSchedule(
+    sections,
+    8,
+    [true, true, true, true],
+    60,
+    [{ id: "standalone-second", sectionIds: ["second"], notesPerBeat: 4 }],
+    1,
+    true,
+    false,
+  );
+  assert.deepEqual(standaloneSchedule[0].notes, [";", ";", ";", "G", "M"]);
+});
+
+test("continued sessions skip start gaps after a Talam-completed preceding session", () => {
+  const sections = [
+    { id: "first", title: "First", notes: parseCarnaticNotes("S R G"), lyrics: [] },
+    {
+      id: "second",
+      title: "Second",
+      startNotesGap: 2,
+      notes: parseCarnaticNotes("M P"),
+      lyrics: [],
+    },
+  ];
+  const schedule = buildTableSchedule(
+    sections,
+    2,
+    [true, true, true, true],
+    60,
+    [
+      { id: "first-step", sectionIds: ["first"], notesPerBeat: 2 },
+      { id: "second-step", sectionIds: ["second"], notesPerBeat: 2 },
+    ],
+    1,
+    true,
+    true,
+  );
+
+  assert.deepEqual(schedule[1].notes, ["M", "P"]);
 });
 
 test("buildTableSchedule preserves section descriptions without playback sequence", () => {

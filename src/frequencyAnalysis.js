@@ -1,4 +1,9 @@
-import { buildSectionRows, buildTalamRows, noteDurationUnits } from "./carnatic.js";
+import {
+  buildSectionRows,
+  buildTalamRows,
+  getSourceNoteIndex,
+  noteDurationUnits,
+} from "./carnatic.js";
 
 const CHROMATIC_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const DEFAULT_SWARA_INTERVALS = { S: 0, R: 2, G: 4, M: 5, P: 7, D: 9, N: 11 };
@@ -84,6 +89,7 @@ export function buildExpectedNoteTimeline(playbackSchedule) {
         cyclesPerRow || 1,
         repeatToCompleteTalam,
         completeTalamWithEmptyNotes,
+        table.nonRepeatingNoteIndices || [],
       );
     const rowNotes = rows.flat(2);
     const secondsPerUnit = 60 / bpm / notesPerBeat / 4;
@@ -98,9 +104,16 @@ export function buildExpectedNoteTimeline(playbackSchedule) {
       let sourceNoteIndex = 0;
       let lastSoundingNote = null;
       for (const note of rowNotes) {
-        const noteSwaraIndex = table.repeatToCompleteTalam && table.noteSwaraIntervals?.length
-          ? sourceNoteIndex % table.noteSwaraIntervals.length
-          : sourceNoteIndex;
+        const noteSwaraIndex = table.nonRepeatingNoteIndices?.length
+          ? getSourceNoteIndex(
+            sourceNoteIndex,
+            notes,
+            table.nonRepeatingNoteIndices,
+            repeatToCompleteTalam,
+          )
+          : table.repeatToCompleteTalam && table.noteSwaraIntervals?.length
+            ? sourceNoteIndex % table.noteSwaraIntervals.length
+            : sourceNoteIndex;
         const noteDuration = noteDurationUnits(note) * secondsPerUnit;
         if (note.startsWith(";")) {
           if (lastSoundingNote) lastSoundingNote.endTime += noteDuration;

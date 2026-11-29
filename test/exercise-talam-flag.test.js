@@ -7,6 +7,7 @@ import {
   buildTableSchedule,
   parseCarnaticNotes,
   noteDurationUnits,
+  getSourceNoteIndex,
 } from "../src/carnatic.js";
 
 test("DEFAULT_EXERCISES defines repeatToCompleteTalam flag correctly", () => {
@@ -505,3 +506,10 @@ test("buildTableSchedule with excludedPartKeys for EXERCISE PLAYBACK PARTS", () 
   assert.ok(dispReset.every((table) => !table.isExcluded));
 });
 
+test("start-notes gap markers are omitted from internal Talam repetitions", () => {
+  const notes = parseCarnaticNotes("; S R");
+  const rows = buildTalamRows(notes, 2, 1, 1, true, false, [0]);
+
+  assert.deepEqual(rows.flat(2), [";", "S", "R", "S", "R"]);
+  assert.equal(getSourceNoteIndex(3, notes, [0], true), 1);
+});

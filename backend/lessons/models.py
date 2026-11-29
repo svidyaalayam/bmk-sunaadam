@@ -275,6 +275,10 @@ class ExerciseSection(models.Model):
         default=False,
         help_text="Display each note in its own column and play this section without Talam beats.",
     )
+    start_notes_gap = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Number of note counts to wait before this section starts. Repeats omit this gap.",
+    )
     notes = models.TextField()
     lyrics = models.TextField(blank=True, default="")
     position = models.PositiveIntegerField(default=0)
@@ -293,6 +297,7 @@ class ExerciseSection(models.Model):
             "ragamId": self.ragam_id,
             "ragamName": self.ragam.name if self.ragam_id else "",
             "noTalam": self.no_talam,
+            "startNotesGap": self.start_notes_gap,
             "swaraIntervals": (
                 self.ragam.melakarta.swara_intervals if self.ragam_id else None
             ),

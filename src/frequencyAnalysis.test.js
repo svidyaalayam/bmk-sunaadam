@@ -76,6 +76,23 @@ test("no-Talam sections retain one note per column and BPM-based note timing", (
   assert.equal(timeline[5].endTime, 6);
 });
 
+test("start-notes gaps are silent once and do not repeat with the section notes", () => {
+  const intervals = { S: 0, R: 2, G: 4, M: 5, P: 7, D: 9, N: 11 };
+  const timeline = buildExpectedNoteTimeline([{
+    ...settings.playbackSchedule[0],
+    notes: [";", ";", "R"],
+    noteSwaraIntervals: [null, null, intervals],
+    nonRepeatingNoteIndices: [0, 1],
+    beats: 1,
+    notesPerBeat: 4,
+    repeatToCompleteTalam: true,
+  }]);
+
+  assert.equal(timeline.length, 4);
+  assert.deepEqual(timeline.map((note) => note.startTime), [0.5, 0.75, 1, 1.25]);
+  assert.ok(timeline.every((note) => note.swaraIntervals === intervals));
+});
+
 test("performance analysis uses the Ragam assigned to each exercise section", () => {
   const sectionIntervals = { S: 0, R: 1, G: 3, M: 5, P: 7, D: 8, N: 10 };
   const buffer = createToneBuffer([

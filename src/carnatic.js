@@ -101,6 +101,7 @@ export function buildTalamRows(
   cyclesPerRow = 1,
   repeatToCompleteTalam = true,
   completeTalamWithEmptyNotes = false,
+  nonRepeatingNoteIndices = [],
 ) {
   if (!notes.length || beats < 1) return [];
 
@@ -110,12 +111,21 @@ export function buildTalamRows(
     0,
   );
 
-  const repeatedNotes = repeatToCompleteTalam
-    ? Array.from(
-        { length: leastCommonMultiple(noteUnits, rowUnits) / noteUnits },
-        () => notes,
-      ).flat()
-    : notes;
+  const repeatCount = repeatToCompleteTalam
+    ? leastCommonMultiple(noteUnits, rowUnits) / noteUnits
+    : 1;
+  const nonRepeatingIndices = new Set(nonRepeatingNoteIndices);
+  const repeatedNotes = repeatToCompleteTalam && nonRepeatingIndices.size
+    ? [
+      ...notes,
+      ...Array.from(
+        { length: repeatCount - 1 },
+        () => notes.filter((_, index) => !nonRepeatingIndices.has(index)),
+      ).flat(),
+    ]
+    : repeatToCompleteTalam
+      ? Array.from({ length: repeatCount }, () => notes).flat()
+      : notes;
 
   const rows = [];
   let row = [];
@@ -159,6 +169,11 @@ export function buildTalamRows(
     }
   });
 
+  if (repeatToCompleteTalam && nonRepeatingIndices.size && (cell.length || row.length)) {
+    if (cell.length) row.push(cell);
+    if (row.length) rows.push(row);
+  }
+
   if (!repeatToCompleteTalam) {
     if (completeTalamWithEmptyNotes) {
       if (cell.length) {
@@ -197,6 +212,7 @@ export function getTableDuration(
   cyclesPerRow = 1,
   repeatToCompleteTalam = true,
   completeTalamWithEmptyNotes = false,
+  nonRepeatingNoteIndices = [],
 ) {
   const noteList = Array.isArray(notes) ? notes : parseCarnaticNotes(notes || "");
   if (!noteList.length || beats < 1 || bpm <= 0) return 0;
@@ -207,7 +223,15 @@ export function getTableDuration(
     cyclesPerRow,
     repeatToCompleteTalam,
     completeTalamWithEmptyNotes,
+    nonRepeatingNoteIndices,
   );
+  if (nonRepeatingNoteIndices.length) {
+    const totalUnits = rows.flat(2).reduce(
+      (total, note) => total + noteDurationUnits(note),
+      0,
+    );
+    return (totalUnits / (notesPerBeat * 4)) * (60 / bpm);
+  }
   if (repeatToCompleteTalam || completeTalamWithEmptyNotes) {
     return rows.length * cyclesPerRow * beats * (60 / bpm);
   }
@@ -216,6 +240,136 @@ export function getTableDuration(
     0,
   );
   return (totalUnits / (notesPerBeat * 4)) * (60 / bpm);
+}
+
+function buildSectionSequenceContent(
+  sections,
+  notesPerBeat,
+  initialPhase,
+  applyGaps,
+  includeLyrics,
+  showGapMarkers = applyGaps,
+) {
+  const notes = [];
+  const displayNotes = [];
+  const noteSwaraIntervals = [];
+  const lyrics = [];
+  const displayLyrics = [];
+  const nonRepeatingNoteIndices = [];
+  const displayNonRepeatingNoteIndices = [];
+  const audioToDisplayNoteIndices = [];
+  let phase = initialPhase;
+  let insertedGapCount = 0;
+
+  for (const section of sections) {
+    const phaseCount = Math.floor(phase * notesPerBeat + 1e-8);
+    const configuredGapCount = Math.max(0, Number(section.startNotesGap || 0));
+    const gapCount = applyGaps
+      ? Math.max(0, configuredGapCount - phaseCount)
+      : 0;
+    const displayGapStart = displayNotes.length;
+    const displayGapCount = showGapMarkers ? configuredGapCount : 0;
+    for (let gapIndex = 0; gapIndex < displayGapCount; gapIndex += 1) {
+      displayNonRepeatingNoteIndices.push(displayNotes.length);
+      displayNotes.push(";");
+      if (includeLyrics) displayLyrics.push("");
+    }
+    for (let gapIndex = 0; gapIndex < gapCount; gapIndex += 1) {
+      nonRepeatingNoteIndices.push(notes.length);
+      audioToDisplayNoteIndices.push(displayGapStart + gapIndex);
+      notes.push(";");
+      noteSwaraIntervals.push(null);
+      if (includeLyrics) lyrics.push("");
+    }
+    insertedGapCount += gapCount;
+    phase = (phase + gapCount / notesPerBeat) % 1;
+    notes.push(...section.notes);
+    displayNotes.push(...section.notes);
+    for (let noteIndex = 0; noteIndex < section.notes.length; noteIndex += 1) {
+      audioToDisplayNoteIndices.push(displayNotes.length - section.notes.length + noteIndex);
+    }
+    noteSwaraIntervals.push(...section.notes.map(() => section.swaraIntervals || null));
+    if (includeLyrics) {
+      const sectionLyrics = section.lyrics?.length
+        ? section.lyrics
+        : Array.from({ length: section.notes.length }, () => "");
+      lyrics.push(...sectionLyrics);
+      displayLyrics.push(...sectionLyrics);
+    }
+    const noteUnits = section.notes.reduce(
+      (total, note) => total + noteDurationUnits(note),
+      0,
+    );
+    phase = (phase + noteUnits / (notesPerBeat * 4)) % 1;
+  }
+
+  return {
+    notes,
+    displayNotes,
+    noteSwaraIntervals,
+    lyrics: includeLyrics ? lyrics : [],
+    displayLyrics: includeLyrics ? displayLyrics : [],
+    nonRepeatingNoteIndices,
+    displayNonRepeatingNoteIndices,
+    audioToDisplayNoteIndices,
+    insertedGapCount,
+    phase,
+  };
+}
+
+function getScheduledDurationBeats(
+  notes,
+  notesPerBeat,
+  beats,
+  cyclesPerRow,
+  repeatToCompleteTalam,
+  completeTalamWithEmptyNotes,
+  nonRepeatingNoteIndices = [],
+) {
+  const rows = buildTalamRows(
+    notes,
+    beats,
+    notesPerBeat,
+    cyclesPerRow,
+    repeatToCompleteTalam,
+    completeTalamWithEmptyNotes,
+    nonRepeatingNoteIndices,
+  );
+  const durationUnits = rows.flat(2).reduce(
+    (total, note) => total + noteDurationUnits(note),
+    0,
+  );
+  return durationUnits / (notesPerBeat * 4);
+}
+
+export function getSourceNoteIndex(noteIndex, notes, nonRepeatingNoteIndices = [], repeats = false) {
+  if (!repeats || !nonRepeatingNoteIndices.length || noteIndex < notes.length) {
+    return noteIndex;
+  }
+  const skippedIndices = new Set(nonRepeatingNoteIndices);
+  const repeatedSourceIndices = notes
+    .map((_, index) => index)
+    .filter((index) => !skippedIndices.has(index));
+  if (!repeatedSourceIndices.length) return noteIndex;
+  const repeatedIndex = (noteIndex - notes.length) % repeatedSourceIndices.length;
+  return repeatedSourceIndices[repeatedIndex];
+}
+
+export function getTalamBeatPosition(playbackTime, beats, beatNumbers = [], bpm = 60) {
+  if (playbackTime < 0 || beats < 1 || bpm <= 0) return null;
+  const beatDuration = 60 / bpm;
+  const beatIndex = Math.floor((playbackTime + 1e-8) / beatDuration);
+  const beatInCycle = beatIndex % beats;
+  const rawBeatNumber = beatNumbers.length
+    ? beatNumbers[beatInCycle % beatNumbers.length]
+    : beatInCycle;
+  const parsedBeatNumber = Number(rawBeatNumber);
+  return {
+    beatIndex,
+    beatNumber: Number.isFinite(parsedBeatNumber) ? parsedBeatNumber : null,
+    beatCount: beatInCycle + 1,
+    progress: (playbackTime % beatDuration) / beatDuration,
+  };
 }
 
 export function buildTableSchedule(
@@ -231,72 +385,176 @@ export function buildTableSchedule(
   excludedPartKeys = [],
 ) {
   let tableStartTime = 0;
+  const sequencePhaseByNotesPerBeat = new Map();
   const entries = playbackSequence?.length
-    ? playbackSequence.flatMap((step, stepIndex) => {
-      const sectionIds = step.sectionIds?.length
-        ? step.sectionIds
-        : (step.sectionId ? [step.sectionId] : []);
-      const selectedSections = sectionIds
-        .map((sectionId) => (sections || []).find((section) => String(section.id) === String(sectionId)))
-        .filter(Boolean);
-      const hasLyrics = selectedSections.some((section) => section.lyrics?.length);
-      const noTalam = selectedSections.length > 0
-        && selectedSections.every((section) => section.noTalam);
-      const repeatCount = Math.max(1, step.repeatCount || 1);
-      const partKey = String(step.id ?? `step-${stepIndex}`);
-      return Array.from({ length: expandRepeats ? repeatCount : 1 }, (_, repeatIndex) => ({
-        sectionIndex: selectedSections.length
-          ? sections.indexOf(selectedSections[0])
-          : -1,
-        section: {
-          title: step.name?.trim() || selectedSections.map((section) => section.title).join(" + "),
-          description: selectedSections
-            .map((section) => section.description?.trim())
-            .filter(Boolean)
-            .join("\n\n"),
-          swaraIntervals: selectedSections.length === 1
-            ? selectedSections[0].swaraIntervals
-            : null,
-          noTalam,
-        },
-        notes: selectedSections.flatMap((section) => section.notes),
-        noteSwaraIntervals: selectedSections.flatMap((section) =>
-          section.notes.map(() => section.swaraIntervals || null),
-        ),
-        lyrics: hasLyrics
-          ? selectedSections.flatMap((section) =>
-            section.lyrics?.length
-              ? section.lyrics
-              : Array.from({ length: section.notes.length }, () => ""),
-          )
-          : [],
-        sectionKey: `sequence-${step.id || stepIndex}-${expandRepeats ? repeatIndex : "display"}`,
-        partKey,
-        notesPerBeat: noTalam ? 1 : step.notesPerBeat,
-        repeatCount: expandRepeats ? 1 : repeatCount,
-        noTalam,
-      }));
-    }).flat().filter((entry) => entry.sectionIndex >= 0 && entry.notes.length)
-    : (sections || []).flatMap((section, sectionIndex) =>
-      section.noTalam
-        ? [{
+    ? (() => {
+      let phase = 0;
+      let hasPreviousPlayableStep = false;
+      return playbackSequence.flatMap((step, stepIndex) => {
+        const sectionIds = step.sectionIds?.length
+          ? step.sectionIds
+          : (step.sectionId ? [step.sectionId] : []);
+        const selectedSections = sectionIds
+          .map((sectionId) => (
+            (sections || []).find((section) => String(section.id) === String(sectionId))
+          ))
+          .filter(Boolean);
+        const hasLyrics = selectedSections.some((section) => section.lyrics?.length);
+        const noTalam = selectedSections.length > 0
+          && selectedSections.every((section) => section.noTalam);
+        const repeatCount = Math.max(1, step.repeatCount || 1);
+        const notesPerBeat = noTalam ? 1 : Math.max(1, step.notesPerBeat || 1);
+        const partKey = String(step.id ?? `step-${stepIndex}`);
+        const repetitions = expandRepeats ? repeatCount : 1;
+        const startPhase = phase;
+        const generatedEntries = [];
+
+        for (let repeatIndex = 0; repeatIndex < repetitions; repeatIndex += 1) {
+          const iterationStartPhase = phase;
+          const content = buildSectionSequenceContent(
+            selectedSections,
+            notesPerBeat,
+            phase,
+            repeatIndex === 0 && !hasPreviousPlayableStep,
+            hasLyrics,
+            repeatIndex === 0,
+          );
+          if (!excludedPartKeys.includes(partKey)) {
+            phase = (
+              iterationStartPhase + getScheduledDurationBeats(
+                content.notes,
+                notesPerBeat,
+                noTalam ? 1 : beats,
+                noTalam ? 1 : cyclesPerRow,
+                noTalam ? false : repeatToCompleteTalam,
+                noTalam ? false : completeTalamWithEmptyNotes,
+                content.nonRepeatingNoteIndices,
+              )
+            ) % 1;
+          }
+          generatedEntries.push({
+            sectionIndex: selectedSections.length
+              ? sections.indexOf(selectedSections[0])
+              : -1,
+            section: {
+              title: step.name?.trim()
+                || selectedSections.map((section) => section.title).join(" + "),
+              description: selectedSections
+                .map((section) => section.description?.trim())
+                .filter(Boolean)
+                .join("\n\n"),
+              swaraIntervals: selectedSections.length === 1
+                ? selectedSections[0].swaraIntervals
+                : null,
+              noTalam,
+            },
+            notes: content.notes,
+            displayNotes: content.displayNotes,
+            noteSwaraIntervals: content.noteSwaraIntervals,
+            lyrics: content.lyrics,
+            displayLyrics: content.displayLyrics,
+            nonRepeatingNoteIndices: content.nonRepeatingNoteIndices,
+            displayNonRepeatingNoteIndices: content.displayNonRepeatingNoteIndices,
+            audioToDisplayNoteIndices: content.audioToDisplayNoteIndices,
+            sectionKey: `sequence-${step.id || stepIndex}-${expandRepeats ? repeatIndex : "display"}`,
+            partKey,
+            notesPerBeat,
+            repeatCount: expandRepeats ? 1 : repeatCount,
+            noTalam,
+          });
+        }
+
+        if (
+          !excludedPartKeys.includes(partKey)
+          && selectedSections.some((section) => section.notes?.length)
+        ) {
+          hasPreviousPlayableStep = true;
+        }
+
+        if (!expandRepeats && repeatCount > 1 && !excludedPartKeys.includes(partKey)) {
+          const firstEntry = generatedEntries[0];
+          const repeatNotes = firstEntry.notes.filter(
+            (_, index) => !firstEntry.nonRepeatingNoteIndices.includes(index),
+          );
+          const talamBeats = noTalam ? 1 : beats;
+          const talamCycles = noTalam ? 1 : cyclesPerRow;
+          const repeatTalam = noTalam ? false : repeatToCompleteTalam;
+          const completeTalam = noTalam ? false : completeTalamWithEmptyNotes;
+          const firstDuration = getScheduledDurationBeats(
+            firstEntry.notes,
+            notesPerBeat,
+            talamBeats,
+            talamCycles,
+            repeatTalam,
+            completeTalam,
+            firstEntry.nonRepeatingNoteIndices,
+          );
+          const repeatDuration = getScheduledDurationBeats(
+            repeatNotes,
+            notesPerBeat,
+            talamBeats,
+            talamCycles,
+            repeatTalam,
+            completeTalam,
+          );
+          phase = (startPhase + firstDuration + (repeatCount - 1) * repeatDuration) % 1;
+        }
+        return generatedEntries;
+      }).filter((entry) => entry.sectionIndex >= 0 && entry.notes.length);
+    })()
+    : (sections || []).flatMap((section, sectionIndex) => {
+      const variants = section.noTalam
+        ? [{ notesPerBeat: 1, tableIndex: null }]
+        : TABLE_VARIANTS.flatMap((notesPerBeat, tableIndex) => (
+          visibleTables?.[tableIndex] ?? true
+            ? [{ notesPerBeat, tableIndex }]
+            : []
+        ));
+      return variants.map(({ notesPerBeat, tableIndex }) => {
+        const phaseKey = notesPerBeat;
+        const phase = sequencePhaseByNotesPerBeat.get(phaseKey) || 0;
+        const content = buildSectionSequenceContent(
+          [section],
+          notesPerBeat,
+          phase,
+          true,
+          Boolean(section.lyrics?.length),
+        );
+        const partKey = section.noTalam
+          ? `section-${section.id ?? sectionIndex}-no-talam`
+          : `table-${tableIndex}`;
+        if (!excludedPartKeys.includes(partKey)) {
+          sequencePhaseByNotesPerBeat.set(
+            phaseKey,
+            (phase + getScheduledDurationBeats(
+              content.notes,
+              notesPerBeat,
+              section.noTalam ? 1 : beats,
+              section.noTalam ? 1 : cyclesPerRow,
+              section.noTalam ? false : repeatToCompleteTalam,
+              section.noTalam ? false : completeTalamWithEmptyNotes,
+              content.nonRepeatingNoteIndices,
+            )) % 1,
+          );
+        }
+        return {
           sectionIndex,
           section,
-          notes: section.notes,
-          lyrics: section.lyrics,
-          notesPerBeat: 1,
-          partKey: `section-${section.id ?? sectionIndex}-no-talam`,
-          noTalam: true,
-        }]
-        : TABLE_VARIANTS
-          .map((notesPerBeat, tableIndex) => ({
-            sectionIndex,
-            notesPerBeat,
-            tableIndex,
-            partKey: `table-${tableIndex}`,
-          }))
-          .filter(({ tableIndex }) => visibleTables?.[tableIndex] ?? true),
-    );
+          notes: content.notes,
+          displayNotes: content.displayNotes,
+          noteSwaraIntervals: content.noteSwaraIntervals,
+          lyrics: content.lyrics,
+          displayLyrics: content.displayLyrics,
+          nonRepeatingNoteIndices: content.nonRepeatingNoteIndices,
+          displayNonRepeatingNoteIndices: content.displayNonRepeatingNoteIndices,
+          audioToDisplayNoteIndices: content.audioToDisplayNoteIndices,
+          notesPerBeat,
+          tableIndex,
+          partKey,
+          noTalam: Boolean(section.noTalam),
+        };
+      });
+    });
 
   return entries.flatMap((entry) => {
     const isExcluded = excludedPartKeys.includes(entry.partKey);
@@ -317,7 +575,22 @@ export function buildTableSchedule(
       noTalam ? 1 : cyclesPerRow,
       noTalam ? false : repeatToCompleteTalam,
       noTalam ? false : completeTalamWithEmptyNotes,
+      entry.nonRepeatingNoteIndices,
     );
+    const repeatNotes = entry.nonRepeatingNoteIndices?.length
+      ? notes.filter((_, index) => !entry.nonRepeatingNoteIndices.includes(index))
+      : notes;
+    const repeatDuration = entry.repeatCount > 1 && entry.nonRepeatingNoteIndices?.length
+      ? getTableDuration(
+        repeatNotes,
+        noTalam ? 1 : beats,
+        entry.notesPerBeat,
+        bpm,
+        noTalam ? 1 : cyclesPerRow,
+        noTalam ? false : repeatToCompleteTalam,
+        noTalam ? false : completeTalamWithEmptyNotes,
+      )
+      : duration;
     const table = {
       sectionIndex: entry.sectionIndex,
       sectionKey: entry.sectionKey || entry.sectionIndex,
@@ -325,8 +598,15 @@ export function buildTableSchedule(
       isExcluded,
       section,
       notes,
+      displayNotes: entry.displayNotes || notes,
       noteSwaraIntervals: entry.noteSwaraIntervals,
+      nonRepeatingNoteIndices: entry.nonRepeatingNoteIndices || [],
+      displayNonRepeatingNoteIndices:
+        entry.displayNonRepeatingNoteIndices || entry.nonRepeatingNoteIndices || [],
+      audioToDisplayNoteIndices:
+        entry.audioToDisplayNoteIndices || notes.map((_, index) => index),
       lyrics,
+      displayLyrics: entry.displayLyrics || lyrics,
       beats,
       cyclesPerRow,
       notesPerBeat: entry.notesPerBeat,
@@ -334,12 +614,14 @@ export function buildTableSchedule(
       repeatCount: entry.repeatCount || 1,
       tableStartTime: isExcluded ? 0 : tableStartTime,
       duration,
+      repeatDuration,
       bpm,
       repeatToCompleteTalam: noTalam ? false : repeatToCompleteTalam,
       completeTalamWithEmptyNotes: noTalam ? false : completeTalamWithEmptyNotes,
     };
     if (!isExcluded) {
-      tableStartTime += duration * (entry.repeatCount || 1);
+      tableStartTime += duration
+        + repeatDuration * Math.max(0, (entry.repeatCount || 1) - 1);
     }
     return [table];
   });
