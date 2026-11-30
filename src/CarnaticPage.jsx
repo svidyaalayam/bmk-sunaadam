@@ -2033,6 +2033,7 @@ export default function CarnaticPage() {
       <main className="page carnatic-page">
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/">Carnatic notes</a>
+          <a href="/shruthi">Shruthi tuner</a>
           <span aria-current="page">Dashboard</span>
           <AccountMenu />
         </nav>
@@ -2821,6 +2822,7 @@ export default function CarnaticPage() {
     <main className="page carnatic-page">
       <nav className="top-nav" aria-label="Main navigation">
         <span aria-current="page">Carnatic notes</span>
+        <a href="/shruthi">Shruthi tuner</a>
         <AccountMenu />
       </nav>
 

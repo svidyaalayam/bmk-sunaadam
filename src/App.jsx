@@ -88,7 +88,7 @@ export default function App() {
   return (
     <main className="page">
       <nav className="top-nav" aria-label="Main navigation">
-        <a href="/shruthi">Shruthi box</a>
+        <a href="/shruthi">Shruthi tuner</a>
         <a href="/carnatic">Carnatic notes</a>
         <AccountMenu />
       </nav>

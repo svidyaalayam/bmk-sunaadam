@@ -113,9 +113,9 @@ test("start-notes gaps are only used when playback starts with that session", ()
   assert.deepEqual(playbackSchedule[2].notes, ["G", "M"]);
   assert.deepEqual(playbackSchedule[2].nonRepeatingNoteIndices, []);
   assert.deepEqual(displaySchedule[1].notes, ["G", "M"]);
-  assert.deepEqual(displaySchedule[1].displayNotes, ["G", "M"]);
-  assert.deepEqual(displaySchedule[1].displayNonRepeatingNoteIndices, []);
-  assert.deepEqual(displaySchedule[1].audioToDisplayNoteIndices, [0, 1]);
+  assert.deepEqual(displaySchedule[1].displayNotes, [";", ";", ";", "G", "M"]);
+  assert.deepEqual(displaySchedule[1].displayNonRepeatingNoteIndices, [0, 1, 2]);
+  assert.deepEqual(displaySchedule[1].audioToDisplayNoteIndices, [3, 4]);
   assert.equal(displaySchedule[1].repeatCount, 2);
 
   const standaloneSchedule = buildTableSchedule(

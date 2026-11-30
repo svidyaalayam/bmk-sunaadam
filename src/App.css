@@ -2539,7 +2539,7 @@ td {
 
 @media (max-width: 640px) {
   .page {
-    padding: 28px 18px 50vh;
+    padding: 24px 12px 50vh;
   }
 
   .top-nav {
@@ -2583,7 +2583,48 @@ td {
   }
 
   .exercise-card {
-    padding: 20px;
+    padding: 16px 12px;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 table,
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 th .beat-prefix,
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 th .beat-prefix {
+    display: none;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 th,
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 th {
+    min-width: 0;
+    padding: 6px 2px;
+    font-size: 12px;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 td,
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 td {
+    min-width: 0;
+    height: 40px;
+    padding: 4px 1px;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 .beat-content,
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 .beat-content {
+    padding: 0 1px;
+    min-width: 0;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-1 .swar {
+    font-size: 16px;
+    margin: 0 1px;
+  }
+
+  .note-table-section:not(.wide-talam):not(.very-wide-talam).notes-per-beat-2 .swar {
+    font-size: 13px;
+    margin: 0 1px;
   }
 
   .exercise-heading {
@@ -2695,3 +2736,656 @@ td {
     text-align: center;
   }
 }
+
+/* ==========================================================================
+   Shruthi Tuning Page Styles
+   ========================================================================== */
+
+.shruthi-tuning-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.tuner-top-controls-card,
+.tuner-note-selector-card,
+.tuner-meter-card,
+.tuner-tanpura-card {
+  padding: 26px 30px;
+  border: 1px solid #d9cbb6;
+  border-radius: 16px;
+  background: rgba(247, 243, 236, 0.75);
+  box-shadow: 0 12px 32px rgba(28, 22, 18, 0.06);
+}
+
+/* Top dropdowns row */
+.tuner-dropdowns-row {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 20px;
+}
+
+.tuner-select select {
+  font-size: 15px;
+}
+
+.tuner-raga-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed #d9cbb6;
+  font-size: 14px;
+  color: #5e5146;
+}
+
+.raga-summary-name {
+  color: #1c1612;
+}
+
+.raga-summary-scale {
+  font-family: inherit;
+  letter-spacing: 0.08em;
+  color: #c4552a;
+  font-weight: 600;
+}
+
+/* Note selector section */
+.tuner-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.target-swara-pill {
+  font-size: 13px;
+  color: #5e5146;
+  background: #ede3d3;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #d9cbb6;
+}
+
+.target-swara-pill strong {
+  color: #c4552a;
+}
+
+.swara-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 10px;
+}
+
+.swara-test-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 6px;
+  background: #fdfbf7;
+  border: 1.5px solid #d9cbb6;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  color: #1c1612;
+}
+
+.swara-test-button:hover {
+  background: #f7eee2;
+  border-color: #c4552a;
+}
+
+.swara-test-button.selected {
+  background: #fbf0e6;
+  border-color: #c4552a;
+  box-shadow: 0 0 0 2px #c4552a, 0 4px 14px rgba(196, 85, 42, 0.18);
+  transform: translateY(-2px);
+}
+
+.swara-main-label {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.swara-variant-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #c4552a;
+  background: rgba(196, 85, 42, 0.12);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.swara-freq-label {
+  font-size: 10px;
+  color: #7a6a58;
+}
+
+/* Tuner meter card */
+.tuner-meter-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.target-note-large-display {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.target-swara-letter {
+  font-size: clamp(48px, 8vw, 68px);
+  font-weight: 700;
+  color: #1c1612;
+  line-height: 1;
+}
+
+.target-swara-meta h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  color: #1c1612;
+}
+
+.target-frequency-text {
+  margin: 0;
+  font-size: 14px;
+  color: #7a6a58;
+}
+
+.target-frequency-text strong {
+  color: #c4552a;
+}
+
+.tuner-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reference-tone-button {
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.tuner-test-button {
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: #c4552a;
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(196, 85, 42, 0.3);
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.tuner-test-button:hover {
+  background: #a9441d;
+  transform: translateY(-1px);
+}
+
+.stop-test-button {
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: #b71c1c;
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(183, 28, 28, 0.35);
+  animation: test-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes test-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(183, 28, 28, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(183, 28, 28, 0);
+  }
+}
+
+.tuner-timer-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fdf5ea;
+  border: 1px solid #f3d7b8;
+  color: #8c4a1b;
+  padding: 10px 18px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.timer-pulse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c4552a;
+  animation: pulse-dot 1s infinite alternate;
+}
+
+@keyframes pulse-dot {
+  from { opacity: 0.4; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1.2); }
+}
+
+.tuner-completed-banner {
+  background: #e8f5e9;
+  border: 1px solid #c8e6c9;
+  color: #2e7d32;
+  padding: 10px 18px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.tuner-error-message {
+  background: #ffebee;
+  color: #c62828;
+  padding: 10px 18px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+/* Horizontal Tuning Bar / Gauge */
+.tuning-bar-container {
+  margin: 30px 0 24px;
+}
+
+.tuning-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #8c7762;
+  margin-bottom: 8px;
+  letter-spacing: 0.05em;
+}
+
+.tuning-bar-labels .center-label {
+  color: #2e7d32;
+  font-size: 12px;
+}
+
+.tuning-bar-labels-7 {
+  padding: 0 2px;
+}
+
+.tuning-ticks-7 {
+  padding: 0 2px;
+}
+
+.tuning-track {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  background: linear-gradient(
+    to right,
+    #ffcdd2 0%,
+    #ffcdd2 10%,
+    #ffe0b2 25%,
+    #fff9c4 38%,
+    #e8f5e9 45%,
+    #a5d6a7 50%,
+    #e8f5e9 55%,
+    #fff9c4 62%,
+    #ffe0b2 75%,
+    #ffcdd2 90%,
+    #ffcdd2 100%
+  );
+  border: 2px solid #d9cbb6;
+  border-radius: 999px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.tuning-sweet-spot {
+  position: absolute;
+  left: 47%;
+  width: 6%;
+  height: 100%;
+  background: rgba(46, 125, 50, 0.22);
+  border-left: 1.5px dashed #2e7d32;
+  border-right: 1.5px dashed #2e7d32;
+  pointer-events: none;
+}
+
+.tuning-center-line {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+  background: #1b5e20;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  z-index: 2;
+}
+
+.tuning-needle {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  z-index: 4;
+  transition: left 0.12s ease-out;
+}
+
+.needle-head {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.tuning-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 0 4px;
+}
+
+.tick {
+  width: 1.5px;
+  height: 8px;
+  background: #c9b9a4;
+}
+
+.tick-edge {
+  height: 12px;
+  background: #d32f2f;
+}
+
+.tick-mid {
+  height: 10px;
+  background: #e67e22;
+}
+
+.tick-center {
+  height: 14px;
+  background: #2e7d32;
+  width: 2px;
+}
+
+/* Readout card */
+.tuner-readout-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 20px;
+  background: #fdfbf7;
+  border: 1px solid #ebd9c4;
+  border-radius: 12px;
+  margin-top: 12px;
+}
+
+.tuner-status-pill {
+  padding: 8px 24px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tuner-badge-holding {
+  background: #fbf0e6;
+  color: #c4552a;
+  border: 1.5px solid #e2a882;
+  animation: holding-glow 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes holding-glow {
+  from {
+    box-shadow: 0 0 0 rgba(196, 85, 42, 0);
+  }
+  to {
+    box-shadow: 0 0 10px rgba(196, 85, 42, 0.35);
+  }
+}
+
+.tuner-hold-indicator {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 12px 18px;
+  background: #fbf5eb;
+  border: 1px solid #ebd9c4;
+  border-radius: 10px;
+}
+
+.tuner-hold-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #c4552a;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tuner-hold-track {
+  width: 100%;
+  height: 10px;
+  background: #e8dccb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.tuner-hold-fill {
+  height: 100%;
+  background: linear-gradient(to right, #e29367, #c4552a);
+  border-radius: 999px;
+  transition: width 0.08s ease-out;
+}
+
+.tuner-badge-perfect {
+  background: #e8f5e9;
+  color: #1b5e20;
+  border: 1.5px solid #81c784;
+}
+
+.tuner-badge-warning {
+  background: #fff3e0;
+  color: #b75300;
+  border: 1.5px solid #ffb74d;
+}
+
+.tuner-badge-danger {
+  background: #ffebee;
+  color: #b71c1c;
+  border: 1.5px solid #ef9a9a;
+}
+
+.tuner-badge-listening {
+  background: #f5ede4;
+  color: #8c7762;
+  border: 1.5px solid #d9cbb6;
+}
+
+.tuner-badge-neutral {
+  background: #f0ebe2;
+  color: #7a6a58;
+  border: 1px solid #d9cbb6;
+}
+
+.tuner-identified-note-banner {
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: #edf7ed;
+  border: 1.5px solid #81c784;
+  color: #1b5e20;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tuner-frequencies-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  width: 100%;
+  max-width: 680px;
+}
+
+.tuner-freq-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px;
+  background: #f7f2ea;
+  border-radius: 8px;
+  border: 1px solid #e5dac9;
+}
+
+.freq-box-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #8c7762;
+  letter-spacing: 0.05em;
+}
+
+.freq-box-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1c1612;
+}
+
+.freq-box-sub {
+  font-size: 11px;
+  color: #7a6a58;
+  font-weight: 600;
+}
+
+.octave-subtext-inline {
+  color: #7a6a58;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Tanpura drawer */
+.tanpura-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.tanpura-title {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #1c1612;
+}
+
+.tanpura-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #7a6a58;
+}
+
+.tanpura-toggle-button {
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid #c9b9a4;
+  background: #ffffff;
+  color: #1c1612;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tanpura-toggle-button.playing {
+  background: #c4552a;
+  color: #ffffff;
+  border-color: #c4552a;
+}
+
+.drone-options-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.drone-option-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: #fdfbf7;
+  border: 1px solid #d9cbb6;
+  border-radius: 999px;
+  font-size: 13px;
+  color: #5e5146;
+  cursor: pointer;
+}
+
+.drone-option-pill.selected {
+  background: #f7e5d8;
+  border-color: #c4552a;
+  color: #c4552a;
+  font-weight: 600;
+}
+
+.drone-option-pill input {
+  accent-color: #c4552a;
+}
+
+/* Mobile responsive styles */
+@media (max-width: 768px) {
+  .tuner-dropdowns-row {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .swara-buttons-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .tuner-meter-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tuner-actions-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .tuner-frequencies-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
