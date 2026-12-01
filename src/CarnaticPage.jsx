@@ -136,7 +136,8 @@ export default function CarnaticPage() {
   const [shruthi, setShruthi] = useState("normal-G");
   const [instrument, setInstrument] = useState("veena");
   const [noteVolume, setNoteVolume] = useState(100);
-  const [bpm, setBpm] = useState(60);
+  const [bpm, setBpm] = useState(40);
+  const [bpmInput, setBpmInput] = useState("40");
   const [shruthiDrone, setShruthiDrone] = useState("pa");
   const [shruthiActiveIndex, setShruthiActiveIndex] = useState(-1);
   const [shruthiError, setShruthiError] = useState("");
@@ -250,6 +251,71 @@ export default function CarnaticPage() {
   const hideControlsTimeoutRef = useRef(null);
 
   const isPlaying = playbackState === "playing" || playbackState === "counting";
+
+  useEffect(() => {
+    if (!isPlaying || !navigator.wakeLock?.request) return undefined;
+
+    let active = true;
+    let wakeLock = null;
+    let requestInFlight = false;
+    let retryAfterRequest = false;
+
+    const requestWakeLock = async () => {
+      if (!active || document.visibilityState !== "visible" || wakeLock) return;
+      if (requestInFlight) {
+        retryAfterRequest = true;
+        return;
+      }
+
+      requestInFlight = true;
+      try {
+        const lock = await navigator.wakeLock.request("screen");
+        if (!active || document.visibilityState !== "visible") {
+          await lock.release();
+          return;
+        }
+        wakeLock = lock;
+        lock.addEventListener("release", () => {
+          if (wakeLock === lock) wakeLock = null;
+        }, { once: true });
+      } catch (error) {
+        console.warn("Could not keep the screen awake during playback.", error);
+      } finally {
+        requestInFlight = false;
+        if (retryAfterRequest) {
+          retryAfterRequest = false;
+          requestWakeLock();
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        requestWakeLock();
+      } else if (wakeLock) {
+        const lock = wakeLock;
+        wakeLock = null;
+        lock.release().catch((error) => {
+          console.warn("Could not release the screen wake lock.", error);
+        });
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    requestWakeLock();
+
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (wakeLock) {
+        const lock = wakeLock;
+        wakeLock = null;
+        lock.release().catch((error) => {
+          console.warn("Could not release the screen wake lock.", error);
+        });
+      }
+    };
+  }, [isPlaying]);
 
   useEffect(() => () => {
     if (lessonVideoUrlRef.current) {
@@ -864,6 +930,15 @@ export default function CarnaticPage() {
       audio.pause();
     }
   }, [playbackState, playbackSource, recordingUrl]);
+
+  useEffect(() => {
+    const audio = recordedAudioRef.current;
+    if (!audio) return;
+    const volume = Number.isFinite(activeNoteVolume)
+      ? Math.max(0, Math.min(100, activeNoteVolume)) / 100
+      : 1;
+    audio.volume = volume;
+  }, [activeNoteVolume, recordingUrl]);
 
   useEffect(() => {
     if (dashboardMode || !recordingExerciseId || recordingExerciseId === String(currentExercise?.id || "")) return;
@@ -1952,6 +2027,38 @@ export default function CarnaticPage() {
     if (!dashboardMode) setPlaybackSource("instrument");
   }
 
+  function handleBpmInputChange(event) {
+    const value = event.target.value;
+    setBpmInput(value);
+
+    const nextBpm = Number(value);
+    if (value && Number.isInteger(nextBpm) && nextBpm >= 20 && nextBpm <= 300 && nextBpm !== bpm) {
+      stopPlayback();
+      setBpm(nextBpm);
+    }
+  }
+
+  function commitBpmInput() {
+    const value = Number(bpmInput);
+    const nextBpm = bpmInput && Number.isFinite(value)
+      ? Math.max(20, Math.min(300, Math.round(value)))
+      : bpm;
+
+    if (nextBpm !== bpm) {
+      stopPlayback();
+      setBpm(nextBpm);
+    }
+    setBpmInput(String(nextBpm));
+  }
+
+  function adjustBpm(amount) {
+    const nextBpm = Math.max(20, Math.min(300, bpm + amount));
+    if (nextBpm === bpm) return;
+    stopPlayback();
+    setBpm(nextBpm);
+    setBpmInput(String(nextBpm));
+  }
+
   function chooseSession(sessionId) {
     stopPlayback();
     setExcludedPartKeys([]);
@@ -2912,24 +3019,55 @@ export default function CarnaticPage() {
             </div>
           </div>
 
-          <label className="curriculum-select bpm-select">
-            <span className="control-label">BPM</span>
-            <input
-              type="number"
-              min="20"
-              max="300"
-              value={bpm}
-              disabled={
-                microphoneStarting ||
-                microphoneRecording ||
-                (playbackState === "counting" && startMicrophoneAfterCountdownRef.current)
-              }
-              onChange={(event) => {
-                stopPlayback();
-                setBpm(Math.max(20, Math.min(300, Number(event.target.value) || 20)));
-              }}
-            />
-          </label>
+          <div className="curriculum-select bpm-select">
+            <label className="control-label" htmlFor="carnatic-bpm">BPM</label>
+            <div className="bpm-input-row">
+              <input
+                id="carnatic-bpm"
+                type="number"
+                min="20"
+                max="300"
+                step="1"
+                inputMode="numeric"
+                value={bpmInput}
+                disabled={
+                  microphoneStarting ||
+                  microphoneRecording ||
+                  (playbackState === "counting" && startMicrophoneAfterCountdownRef.current)
+                }
+                onChange={handleBpmInputChange}
+                onBlur={commitBpmInput}
+              />
+              <div className="bpm-stepper" aria-label="Adjust BPM">
+                <button
+                  type="button"
+                  aria-label="Increase BPM"
+                  disabled={
+                    bpm >= 300 ||
+                    microphoneStarting ||
+                    microphoneRecording ||
+                    (playbackState === "counting" && startMicrophoneAfterCountdownRef.current)
+                  }
+                  onClick={() => adjustBpm(1)}
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label="Decrease BPM"
+                  disabled={
+                    bpm <= 20 ||
+                    microphoneStarting ||
+                    microphoneRecording ||
+                    (playbackState === "counting" && startMicrophoneAfterCountdownRef.current)
+                  }
+                  onClick={() => adjustBpm(-1)}
+                >
+                  ▼
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="controls-divider" />
