@@ -4,6 +4,100 @@
   padding: 44px 24px 75vh;
 }
 
+.about-page {
+  max-width: 920px;
+}
+
+.about-heading {
+  margin-bottom: 30px;
+}
+
+.about-guide,
+.about-contact {
+  padding: 24px;
+  border: 1px solid #d9cbba;
+  border-radius: 14px;
+  background: #fffdfa;
+}
+
+.about-guide h2,
+.about-contact h2 {
+  margin: 0 0 20px;
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 500;
+}
+
+.about-guide-steps {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: guide-step;
+}
+
+.about-guide-steps li {
+  position: relative;
+  padding: 0 0 0 44px;
+  counter-increment: guide-step;
+}
+
+.about-guide-steps li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f7e6d9;
+  color: #8c3210;
+  content: counter(guide-step);
+  font-weight: 700;
+}
+
+.about-guide-steps h3 {
+  margin: 2px 0 6px;
+  color: #3d2b1f;
+  font-size: 17px;
+}
+
+.about-guide-steps p,
+.about-contact p {
+  margin: 0;
+  color: #5e5146;
+  line-height: 1.6;
+}
+
+.about-contact {
+  margin-top: 20px;
+}
+
+.about-contact .eyebrow {
+  margin-bottom: 8px;
+  color: #8c7762;
+}
+
+.about-contact h2 {
+  margin-bottom: 10px;
+}
+
+.about-contact ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-contact a {
+  color: #a84320;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
 .top-nav {
   display: flex;
   align-items: center;
@@ -1618,9 +1712,43 @@ button:disabled {
 
 .exclude-bulk-controls {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 8px;
   margin: 0 0 12px;
+}
+
+.exclude-notes-per-beat-option {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  font-size: 14px;
+  color: #3d2b1f;
+  background: #fbf5eb;
+  border: 1px solid #d9cbb6;
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.exclude-bulk-controls > button {
+  padding: 8px 14px;
+  font-size: 14px;
+}
+
+.exclude-notes-per-beat-option.selected {
+  border-color: #c4552a;
+  background: #f7e6d9;
+  color: #8c3210;
+}
+
+.exclude-notes-per-beat-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #c4552a;
 }
 
 .exercise-section-title {

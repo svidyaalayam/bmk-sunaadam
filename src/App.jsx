@@ -90,6 +90,7 @@ export default function App() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/shruthi">Shruthi tuner</a>
         <a href="/carnatic">Carnatic notes</a>
+        <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
       <header className="heading">

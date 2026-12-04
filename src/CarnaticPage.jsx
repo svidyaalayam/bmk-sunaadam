@@ -132,6 +132,7 @@ export default function CarnaticPage() {
   const [sessionRagamSelections, setSessionRagamSelections] = useState({});
   const visibleTables = [true, true, true, true];
   const [excludedPartKeys, setExcludedPartKeys] = useState([]);
+  const [selectedNotesPerBeat, setSelectedNotesPerBeat] = useState([]);
   const [playInLoop, setPlayInLoop] = useState(false);
   const [shruthi, setShruthi] = useState("normal-G");
   const [instrument, setInstrument] = useState("veena");
@@ -502,6 +503,7 @@ export default function CarnaticPage() {
         setExercises(data.exercises);
         setSelectedSessionId(String(data.exercises[0].sessionId));
         setSelectedExerciseId(String(data.exercises[0].id));
+        setSelectedNotesPerBeat([]);
         setSelectedMelakartaId(String(data.exercises[0].ragamId || ""));
         setCurriculumError("");
       } catch (error) {
@@ -2062,6 +2064,7 @@ export default function CarnaticPage() {
   function chooseSession(sessionId) {
     stopPlayback();
     setExcludedPartKeys([]);
+    setSelectedNotesPerBeat([]);
     setSelectedSessionId(sessionId);
     const firstExercise = exercises.find(
       (exercise) => String(exercise.sessionId) === String(sessionId),
@@ -2071,6 +2074,7 @@ export default function CarnaticPage() {
 
   function toggleExcludePart(partKey) {
     stopPlayback();
+    setSelectedNotesPerBeat([]);
     setExcludedPartKeys((current) =>
       current.includes(partKey)
         ? current.filter((key) => key !== partKey)
@@ -2082,12 +2086,35 @@ export default function CarnaticPage() {
     const partKeys = [...new Set(displaySchedule.map((table) => table.partKey).filter(Boolean))];
     if (!partKeys.length) return;
     stopPlayback();
+    setSelectedNotesPerBeat([]);
     setExcludedPartKeys(partKeys);
   }
 
   function excludeNoTables() {
     stopPlayback();
+    setSelectedNotesPerBeat([]);
     setExcludedPartKeys([]);
+  }
+
+  function toggleNotesPerBeatFilter(notesPerBeat) {
+    const nextSelection = selectedNotesPerBeat.includes(notesPerBeat)
+      ? selectedNotesPerBeat.filter((value) => value !== notesPerBeat)
+      : [...selectedNotesPerBeat, notesPerBeat];
+    stopPlayback();
+    setSelectedNotesPerBeat(nextSelection);
+    if (!nextSelection.length) {
+      setExcludedPartKeys([]);
+      return;
+    }
+
+    const selectedCounts = new Set(nextSelection);
+    const excludedKeys = new Set(
+      displaySchedule
+        .filter((table) => !selectedCounts.has(table.notesPerBeat))
+        .map((table) => table.partKey)
+        .filter(Boolean),
+    );
+    setExcludedPartKeys([...excludedKeys]);
   }
 
   const isPlaybackAnimating = playbackState === "playing" || exportingVideo;
@@ -2141,6 +2168,7 @@ export default function CarnaticPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/">Carnatic notes</a>
           <a href="/shruthi">Shruthi tuner</a>
+          <a href="/about">About &amp; guide</a>
           <span aria-current="page">Dashboard</span>
           <AccountMenu />
         </nav>
@@ -2909,6 +2937,8 @@ export default function CarnaticPage() {
                 onToggleExclude={toggleExcludePart}
                 onExcludeAll={excludeAllTables}
                 onExcludeNone={excludeNoTables}
+                onToggleNotesPerBeat={toggleNotesPerBeatFilter}
+                selectedNotesPerBeat={selectedNotesPerBeat}
                 performanceReport={performanceReport}
                 noteSelectionTarget={noteSelectionTarget}
                 onSelectPerformanceNote={selectPerformanceNote}
@@ -2930,6 +2960,7 @@ export default function CarnaticPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <span aria-current="page">Carnatic notes</span>
         <a href="/shruthi">Shruthi tuner</a>
+        <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
 
@@ -2964,6 +2995,7 @@ export default function CarnaticPage() {
               onChange={(event) => {
                 stopPlayback();
                 setExcludedPartKeys([]);
+                setSelectedNotesPerBeat([]);
                 setSelectedExerciseId(event.target.value);
               }}
             >
@@ -3452,6 +3484,8 @@ export default function CarnaticPage() {
             onToggleExclude={toggleExcludePart}
             onExcludeAll={excludeAllTables}
             onExcludeNone={excludeNoTables}
+            onToggleNotesPerBeat={toggleNotesPerBeatFilter}
+            selectedNotesPerBeat={selectedNotesPerBeat}
           />
         ) : (
           <p className="status">No exercises are assigned to this session yet.</p>
@@ -3637,6 +3671,8 @@ function Exercise({
   onToggleExclude,
   onExcludeAll,
   onExcludeNone,
+  onToggleNotesPerBeat,
+  selectedNotesPerBeat,
   performanceReport,
   noteSelectionTarget,
   onSelectPerformanceNote,
@@ -3746,6 +3782,26 @@ function Exercise({
 
       {tableSchedule.length > 0 && (
         <div className="exclude-bulk-controls" role="group" aria-label="Bulk table exclusion">
+          {[...new Set(tableSchedule
+            .map((table) => table.notesPerBeat)
+            .filter((notesPerBeat) => Number.isInteger(notesPerBeat) && notesPerBeat >= 1 && notesPerBeat <= 4))]
+            .sort((a, b) => a - b)
+            .map((notesPerBeat) => (
+              <label
+                className={`exclude-notes-per-beat-option${
+                  selectedNotesPerBeat.includes(notesPerBeat) ? " selected" : ""
+                }`}
+                key={notesPerBeat}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedNotesPerBeat.includes(notesPerBeat)}
+                  onChange={() => onToggleNotesPerBeat(notesPerBeat)}
+                  disabled={controlsDisabled}
+                />
+                <span>Keep {notesPerBeat} note{notesPerBeat === 1 ? "" : "s"}/beat</span>
+              </label>
+            ))}
           <button
             type="button"
             className="secondary"

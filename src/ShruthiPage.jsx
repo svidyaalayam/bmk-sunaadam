@@ -237,6 +237,7 @@ export default function ShruthiPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <span aria-current="page">Shruthi tuner</span>
         <a href="/carnatic">Carnatic notes</a>
+        <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
 
