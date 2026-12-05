@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { RECORDING_PRESETS } from "./useScreenRecorder";
+import React, { useEffect, useState } from "react";
+import { LESSON_EXPORT_PRESETS } from "./exportLessonVideo";
 
 export function ExportVideoModal({
   isOpen,
@@ -12,8 +12,10 @@ export function ExportVideoModal({
   error,
   video,
 }) {
+  const [stageElapsedSeconds, setStageElapsedSeconds] = useState(0);
+
   useEffect(() => {
-    if (!isOpen || isProcessing) return undefined;
+    if (!isOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape") onCancel?.();
     };
@@ -21,12 +23,28 @@ export function ExportVideoModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, isProcessing, onCancel]);
 
+  useEffect(() => {
+    if (!isOpen || !isProcessing) {
+      setStageElapsedSeconds(0);
+      return undefined;
+    }
+
+    const stageStartedAt = Date.now();
+    const updateElapsedTime = () => {
+      setStageElapsedSeconds(Math.floor((Date.now() - stageStartedAt) / 1000));
+    };
+    updateElapsedTime();
+    const intervalId = window.setInterval(updateElapsedTime, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [isOpen, isProcessing, progress.stage]);
+
   if (!isOpen) return null;
 
-  const presetList = Object.values(RECORDING_PRESETS);
-  const handleCancel = () => {
-    if (!isProcessing) onCancel?.();
-  };
+  const presetList = Object.values(LESSON_EXPORT_PRESETS);
+  const handleCancel = () => onCancel?.();
+  const progressDetails = progress.details;
+  const hasCountedProgress = progressDetails?.total > 0;
+  const progressPercent = Math.round(progress.value * 100);
 
   return (
     <div
@@ -48,14 +66,15 @@ export function ExportVideoModal({
             <p className="modal-subtitle">
               {video
                 ? "Preview your video, then download it."
-                : "Choose the recording quality, then process the lesson video."}
+                : isProcessing
+                  ? "Export may take a while, especially while preparing audio and rendering the first frame."
+                  : "Choose the recording quality, then process the lesson video."}
             </p>
           </div>
           <button
             type="button"
             className="modal-close-btn"
             onClick={handleCancel}
-            disabled={isProcessing}
             aria-label="Close export dialog"
           >
             ✕
@@ -96,10 +115,26 @@ export function ExportVideoModal({
         {isProcessing && (
           <div className="export-video-progress" role="status" aria-live="polite">
             <span>
-              {progress.format ? `Processing ${progress.format} video` : "Preparing video export"}…
-              {" "}{Math.round(progress.value * 100)}%
+              {progress.format ? `${progress.format} export` : "Video export"}
+              {progress.stage ? ` · ${progress.stage}` : " · Preparing"}
+              {hasCountedProgress
+                ? ` · ${progressDetails.completed.toLocaleString()} / ${progressDetails.total.toLocaleString()} ${progressDetails.itemLabel || "items"} (${progressPercent}%)`
+                : ""}
+              {progressDetails?.etaSeconds !== null && progressDetails?.etaSeconds !== undefined
+                ? ` · About ${formatRemainingTime(progressDetails.etaSeconds)} remaining`
+                : hasCountedProgress && progressDetails.completed < progressDetails.total
+                  ? " · Estimating time remaining…"
+                  : ""}
+              {` · Elapsed ${formatRemainingTime(stageElapsedSeconds)}`}
             </span>
-            <progress value={progress.value} max="1" />
+            {hasCountedProgress ? (
+              <progress
+                value={progressDetails.completed}
+                max={progressDetails.total}
+              />
+            ) : (
+              <progress />
+            )}
           </div>
         )}
 
@@ -129,7 +164,11 @@ export function ExportVideoModal({
         )}
 
         <div className="modal-actions">
-          {!isProcessing && (
+          {isProcessing ? (
+            <button type="button" className="modal-btn-cancel" onClick={handleCancel}>
+              Cancel export
+            </button>
+          ) : (
             <button type="button" className="modal-btn-cancel" onClick={handleCancel}>
               {video ? "Close" : "Cancel"}
             </button>
@@ -155,4 +194,14 @@ export function ExportVideoModal({
       </div>
     </div>
   );
+}
+
+function formatRemainingTime(seconds) {
+  const roundedSeconds = Math.max(0, Math.round(seconds));
+  if (roundedSeconds < 60) return `${roundedSeconds} sec`;
+  const minutes = Math.floor(roundedSeconds / 60);
+  const remainingSeconds = roundedSeconds % 60;
+  return remainingSeconds
+    ? `${minutes} min ${remainingSeconds} sec`
+    : `${minutes} min`;
 }

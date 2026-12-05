@@ -10,12 +10,36 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
-import { RECORDING_PRESETS } from "./useScreenRecorder";
 
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
 const OUTRO_DURATION = 5;
 const BRAND_IMAGE_URL = "/Sunaadam%20Image.jpg";
+
+export const LESSON_EXPORT_PRESETS = {
+  compact: {
+    id: "compact",
+    label: "Compact (~6 MB / min)",
+    accuracy: "Smaller file / clearer text",
+    description: "Target ~6 MB for a 1-minute video · 720p HD · 720 kbps video · 64 kbps audio",
+    badge: "~6 MB/min",
+    width: 1280,
+    height: 720,
+    videoBitrate: 720000,
+    audioBitrate: 64000,
+  },
+  medium: {
+    id: "medium",
+    label: "Balanced (~12 MB / min)",
+    accuracy: "Clearer text / larger file",
+    description: "Target ~12 MB for a 1-minute video · 720p HD · 1.5 Mbps video · 96 kbps audio",
+    badge: "~12 MB/min",
+    width: 1280,
+    height: 720,
+    videoBitrate: 1500000,
+    audioBitrate: 96000,
+  },
+};
 
 const NUMBERED_SWARA_INTERVALS = {
   R1: 1, R2: 2, R3: 3,
@@ -27,7 +51,7 @@ const NUMBERED_SWARA_INTERVALS = {
 const DEFAULT_SWARA_INTERVALS = { S: 0, R: 2, G: 4, M: 5, P: 7, D: 9, N: 11 };
 
 export async function selectLessonVideoEncoder(presetKey) {
-  const preset = RECORDING_PRESETS[presetKey] || RECORDING_PRESETS.compact;
+  const preset = LESSON_EXPORT_PRESETS[presetKey] || LESSON_EXPORT_PRESETS.compact;
   const videoQuality = new Quality({ bitrate: preset.videoBitrate });
   const audioQuality = new Quality({ bitrate: preset.audioBitrate });
   const encoderErrors = [];
@@ -113,13 +137,19 @@ export async function createLessonVideo({
   encoder,
   renderFrame,
   renderBeatFrame,
+  onAudioProgress,
   onProgress,
+  onStage,
+  signal,
 }) {
   if (!(duration > 0) || !frames.length) {
     throw new Error("This lesson has no playable notes to export.");
   }
 
-  const brandImage = await loadBrandImage();
+  throwIfAborted(signal);
+  onStage?.("Loading closing slide");
+  const brandImage = await waitForAbort(loadBrandImage(), signal);
+  throwIfAborted(signal);
   const videoDuration = duration + OUTRO_DURATION;
   const offlineAudio = new OfflineAudioContext(
     1,
@@ -129,7 +159,24 @@ export async function createLessonVideo({
   const masterGain = offlineAudio.createGain();
   masterGain.connect(offlineAudio.destination);
   scheduleAudio(offlineAudio, masterGain, audioEvents, shruthi, swaraIntervals, instrument);
-  const audioBuffer = await offlineAudio.startRendering();
+  onStage?.("Rendering audio");
+  onAudioProgress?.(0, videoDuration);
+  let lastReportedAudioDuration = 0;
+  const audioProgressInterval = window.setInterval(() => {
+    const renderedDuration = Math.min(videoDuration, Math.max(0, offlineAudio.currentTime));
+    if (renderedDuration > lastReportedAudioDuration) {
+      lastReportedAudioDuration = renderedDuration;
+      onAudioProgress?.(renderedDuration, videoDuration);
+    }
+  }, 500);
+  let audioBuffer;
+  try {
+    audioBuffer = await waitForAbort(offlineAudio.startRendering(), signal);
+  } finally {
+    window.clearInterval(audioProgressInterval);
+  }
+  onAudioProgress?.(videoDuration, videoDuration);
+  throwIfAborted(signal);
 
   const output = new Output({
     format: encoder.format,
@@ -146,77 +193,131 @@ export async function createLessonVideo({
   output.addVideoTrack(video);
   output.addAudioTrack(audio);
   output.setMetadataTags({ title });
-  await output.start();
+  const cancelOutput = () => {
+    output.cancel().catch((error) => {
+      console.warn("Could not cancel lesson video encoding.", error);
+    });
+  };
+  signal?.addEventListener("abort", cancelOutput, { once: true });
 
-  const canvas = document.createElement("canvas");
-  canvas.width = encoder.width;
-  canvas.height = encoder.height;
-  const context = canvas.getContext("2d", { alpha: false });
-  if (!context) throw new Error("This browser cannot export the video.");
-  let lastKeyframeTime = -1;
-  const exportFrames = [
-    ...frames,
-    { timestamp: duration, duration: OUTRO_DURATION, type: "outro" },
-  ];
+  try {
+    await waitForAbort(output.start(), signal);
+    throwIfAborted(signal);
 
-  for (let frameIndex = 0; frameIndex < exportFrames.length; frameIndex += 1) {
-    const frame = exportFrames[frameIndex];
-    if (frame.type === "outro") {
-      drawOutroSlide(context, brandImage);
-    } else {
-      const frameCanvas = await renderFrame(frame.timestamp);
-      const beatCanvas = await renderBeatFrame(frame.timestamp);
-      context.fillStyle = "#fff8ed";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      const beatPanelWidth = canvas.width * (220 / DEFAULT_WIDTH);
-      const contentWidth = canvas.width - beatPanelWidth;
-      const scale = Math.min(contentWidth / frameCanvas.width, canvas.height / frameCanvas.height);
-      const drawWidth = frameCanvas.width * scale;
-      const drawHeight = frameCanvas.height * scale;
-      context.drawImage(
-        frameCanvas,
-        (contentWidth - drawWidth) / 2,
-        (canvas.height - drawHeight) / 2,
-        drawWidth,
-        drawHeight,
-      );
-      const beatAreaWidth = canvas.width * (190 / DEFAULT_WIDTH);
-      const beatAreaHeight = canvas.height * (140 / DEFAULT_HEIGHT);
-      const beatScale = Math.min(beatAreaWidth / beatCanvas.width, beatAreaHeight / beatCanvas.height);
-      const beatWidth = beatCanvas.width * beatScale;
-      const beatHeight = beatCanvas.height * beatScale;
-      context.drawImage(
-        beatCanvas,
-        contentWidth + (beatPanelWidth - beatWidth) / 2,
-        (canvas.height - beatHeight) / 2,
-        beatWidth,
-        beatHeight,
-      );
+    const canvas = document.createElement("canvas");
+    canvas.width = encoder.width;
+    canvas.height = encoder.height;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("This browser cannot export the video.");
+    let lastKeyframeTime = -1;
+    const exportFrames = [
+      ...frames,
+      { timestamp: duration, duration: OUTRO_DURATION, type: "outro" },
+    ];
+
+    onStage?.("Rendering video");
+    for (let frameIndex = 0; frameIndex < exportFrames.length; frameIndex += 1) {
+      throwIfAborted(signal);
+      const frame = exportFrames[frameIndex];
+      if (frame.type === "outro") {
+        drawOutroSlide(context, brandImage);
+      } else {
+        const frameCanvas = await waitForAbort(renderFrame(frame.timestamp), signal);
+        const beatCanvas = await waitForAbort(renderBeatFrame(frame.timestamp), signal);
+        throwIfAborted(signal);
+        context.fillStyle = "#fff8ed";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const beatPanelWidth = canvas.width * (220 / DEFAULT_WIDTH);
+        const contentWidth = canvas.width - beatPanelWidth;
+        const scale = Math.min(contentWidth / frameCanvas.width, canvas.height / frameCanvas.height);
+        const drawWidth = frameCanvas.width * scale;
+        const drawHeight = frameCanvas.height * scale;
+        context.drawImage(
+          frameCanvas,
+          (contentWidth - drawWidth) / 2,
+          (canvas.height - drawHeight) / 2,
+          drawWidth,
+          drawHeight,
+        );
+        const beatAreaWidth = canvas.width * (190 / DEFAULT_WIDTH);
+        const beatAreaHeight = canvas.height * (140 / DEFAULT_HEIGHT);
+        const beatScale = Math.min(beatAreaWidth / beatCanvas.width, beatAreaHeight / beatCanvas.height);
+        const beatWidth = beatCanvas.width * beatScale;
+        const beatHeight = beatCanvas.height * beatScale;
+        context.drawImage(
+          beatCanvas,
+          contentWidth + (beatPanelWidth - beatWidth) / 2,
+          (canvas.height - beatHeight) / 2,
+          beatWidth,
+          beatHeight,
+        );
+      }
+
+      const bitmap = await waitForAbort(createImageBitmap(canvas), signal);
+      const sample = new VideoSample(bitmap, {
+        timestamp: frame.timestamp,
+        duration: frame.duration,
+      });
+      bitmap.close();
+      const keyFrame =
+        frame.type === "outro" ||
+        lastKeyframeTime < 0 ||
+        frame.timestamp - lastKeyframeTime >= 1;
+      try {
+        await waitForAbort(video.add(sample, { keyFrame }), signal);
+        if (keyFrame) lastKeyframeTime = frame.timestamp;
+      } finally {
+        sample.close();
+      }
+      onProgress?.(frameIndex + 1, exportFrames.length);
     }
 
-    const bitmap = await createImageBitmap(canvas);
-    const sample = new VideoSample(bitmap, {
-      timestamp: frame.timestamp,
-      duration: frame.duration,
-    });
-    bitmap.close();
-    const keyFrame =
-      frame.type === "outro" ||
-      lastKeyframeTime < 0 ||
-      frame.timestamp - lastKeyframeTime >= 1;
-    await video.add(sample, { keyFrame });
-    if (keyFrame) lastKeyframeTime = frame.timestamp;
-    sample.close();
-    onProgress?.((frameIndex + 1) / exportFrames.length);
+    onStage?.("Adding audio track");
+    await waitForAbort(audio.add(audioBuffer), signal);
+    throwIfAborted(signal);
+    onStage?.("Finalizing video file");
+    await waitForAbort(output.finalize(), signal);
+  } finally {
+    signal?.removeEventListener("abort", cancelOutput);
+    if (output.state !== "finalized" && output.state !== "canceled") {
+      await output.cancel();
+    }
   }
-
-  await audio.add(audioBuffer);
-  await output.finalize();
 
   const encoded = output.target.buffer;
   if (!encoded) throw new Error("The video file could not be created.");
   return new Blob([encoded], {
     type: encoder.extension === "webm" ? "video/webm" : "video/mp4",
+  });
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    throw new DOMException("Video export canceled.", "AbortError");
+  }
+}
+
+function waitForAbort(promise, signal) {
+  if (!signal) return promise;
+  throwIfAborted(signal);
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", handleAbort);
+    const handleAbort = () => {
+      cleanup();
+      reject(new DOMException("Video export canceled.", "AbortError"));
+    };
+    signal.addEventListener("abort", handleAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
   });
 }
 

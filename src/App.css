@@ -2290,14 +2290,14 @@ td {
 
 th.beat-zero,
 td.beat-zero {
-  background: #f6dfcf;
-  box-shadow: inset 1px 0 #d59a79, inset -1px 0 #d59a79;
+  background: #dceaf2;
+  box-shadow: inset 1px 0 #86a9ba, inset -1px 0 #86a9ba;
 }
 
 th.beat-active,
 td.beat-active {
-  background: #fcd5be !important;
-  box-shadow: inset 3px 0 #c4552a, inset -3px 0 #c4552a !important;
+  background: #ffcf5a !important;
+  box-shadow: inset 3px 0 #8f4b00, inset -3px 0 #8f4b00 !important;
 }
 
 th:last-child,
@@ -2499,7 +2499,7 @@ td {
 }
 
 .lyrics-row td.beat-zero {
-  background: #f6dfcf;
+  background: #dceaf2;
 }
 
 .lyric {

@@ -28,6 +28,7 @@ test("no-Talam sections use one note per column and are not expanded to a Talam 
   assert.equal(schedule[0].notesPerBeat, 1);
   assert.equal(schedule[0].repeatToCompleteTalam, false);
   assert.equal(schedule[0].duration, 6);
+  assert.equal(schedule[0].talamStartTime, 0);
   assert.deepEqual(buildSectionRows(notes), [[
     ["S"], ["R"], ["G"], ["M"], ["P"], ["D"],
   ]]);
@@ -61,6 +62,36 @@ test("no-Talam sections use one note per column and are not expanded to a Talam 
     60,
   );
   assert.deepEqual(noTalamGapSchedule[0].notes, [";", ";", "S", "R"]);
+});
+
+test("no-Talam sections pause the Talam clock for later tables", () => {
+  const sections = [
+    { id: "intro", title: "Intro", noTalam: true, notes: parseCarnaticNotes("S R G"), lyrics: [] },
+    { id: "first-talam", title: "First Talam", notes: parseCarnaticNotes("S R G M P D N S+"), lyrics: [] },
+    { id: "bridge", title: "Bridge", noTalam: true, notes: parseCarnaticNotes("S R"), lyrics: [] },
+    { id: "second-talam", title: "Second Talam", notes: parseCarnaticNotes("S R G M P D N S+"), lyrics: [] },
+  ];
+
+  const schedule = buildTableSchedule(
+    sections,
+    8,
+    [true, false, false, false],
+    60,
+  );
+
+  assert.deepEqual(
+    schedule.map(({ tableStartTime, talamStartTime, noTalam }) => ({
+      tableStartTime,
+      talamStartTime,
+      noTalam,
+    })),
+    [
+      { tableStartTime: 0, talamStartTime: 0, noTalam: true },
+      { tableStartTime: 3, talamStartTime: 0, noTalam: false },
+      { tableStartTime: 11, talamStartTime: 8, noTalam: true },
+      { tableStartTime: 13, talamStartTime: 8, noTalam: false },
+    ],
+  );
 });
 
 test("start-notes gaps are only used when playback starts with that session", () => {

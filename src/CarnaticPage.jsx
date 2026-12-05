@@ -242,10 +242,17 @@ export default function CarnaticPage() {
   });
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
+  const [exportStage, setExportStage] = useState("");
+  const [exportProgressDetails, setExportProgressDetails] = useState({
+    completed: 0,
+    total: 0,
+    etaSeconds: null,
+  });
   const [exportError, setExportError] = useState("");
   const [exportFormat, setExportFormat] = useState("");
   const [readyLessonVideo, setReadyLessonVideo] = useState(null);
   const lessonVideoUrlRef = useRef(null);
+  const exportAbortControllerRef = useRef(null);
 
   // Auto-hide transport controls during playback; reveal on mouse movement for 2.5s
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -319,6 +326,7 @@ export default function CarnaticPage() {
   }, [isPlaying]);
 
   useEffect(() => () => {
+    exportAbortControllerRef.current?.abort();
     if (lessonVideoUrlRef.current) {
       URL.revokeObjectURL(lessonVideoUrlRef.current);
     }
@@ -1810,7 +1818,26 @@ export default function CarnaticPage() {
     if (user?.role !== "admin" || exportingVideo || !currentExercise || totalDuration <= 0) return;
     setExportError("");
     setExportProgress(0);
+    setExportStage("Checking browser video support");
+    setExportProgressDetails({ completed: 0, total: 0, etaSeconds: null, itemLabel: "" });
     setExportingVideo(true);
+    const abortController = new AbortController();
+    exportAbortControllerRef.current = abortController;
+    let progressStage = "";
+    let progressStartedAt = Date.now();
+    const reportExportProgress = (stage, completed, total, itemLabel) => {
+      if (stage !== progressStage) {
+        progressStage = stage;
+        progressStartedAt = Date.now();
+      }
+      const elapsedSeconds = (Date.now() - progressStartedAt) / 1000;
+      const etaSeconds = completed >= 3 && elapsedSeconds >= 1
+        ? Math.ceil((elapsedSeconds / completed) * Math.max(0, total - completed))
+        : null;
+      setExportStage(stage);
+      setExportProgress(total > 0 ? completed / total : 0);
+      setExportProgressDetails({ completed, total, etaSeconds, itemLabel });
+    };
     if (lessonVideoUrlRef.current) {
       URL.revokeObjectURL(lessonVideoUrlRef.current);
       lessonVideoUrlRef.current = null;
@@ -1818,6 +1845,7 @@ export default function CarnaticPage() {
     setReadyLessonVideo(null);
     try {
       const encoderSelection = await selectLessonVideoEncoder(presetKey);
+      if (abortController.signal.aborted) return;
       if (!encoderSelection.encoder) {
         setExportError(encoderSelection.message);
         return;
@@ -1830,12 +1858,19 @@ export default function CarnaticPage() {
         return;
       }
 
+      setExportStage("Counting notes");
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      if (abortController.signal.aborted) return;
       const frames = [];
       const audioEvents = [];
       const volume = 0.18 * (noteVolume / 100);
-      for (const table of playbackSchedule) {
-        if (table.isExcluded || table.duration <= 0) continue;
-        const scheduledNotes = [];
+      const exportTables = playbackSchedule
+        .filter((table) => !table.isExcluded && table.duration > 0)
+        .map((table) => ({ table, rows: null, noteCount: 0, scheduledNotes: [] }));
+      let totalNotes = 0;
+      for (let tableIndex = 0; tableIndex < exportTables.length; tableIndex += 1) {
+        if (abortController.signal.aborted) return;
+        const { table } = exportTables[tableIndex];
         const rows = table.noTalam
           ? buildSectionRows(table.notes)
           : buildTalamRows(
@@ -1847,6 +1882,22 @@ export default function CarnaticPage() {
             table.completeTalamWithEmptyNotes,
             table.nonRepeatingNoteIndices,
           );
+        const noteCount = rows.reduce(
+          (total, row) => total + row.reduce((rowTotal, cell) => rowTotal + cell.length, 0),
+          0,
+        );
+        exportTables[tableIndex].rows = rows;
+        exportTables[tableIndex].noteCount = noteCount;
+        totalNotes += noteCount;
+        reportExportProgress("Counting notes", tableIndex + 1, exportTables.length, "sections");
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+
+      let processedNotes = 0;
+      reportExportProgress("Processing notes", 0, totalNotes, "notes");
+      for (const exportTable of exportTables) {
+        if (abortController.signal.aborted) return;
+        const { table, rows, scheduledNotes } = exportTable;
         const secondsPerUnit = 60 / table.bpm / table.notesPerBeat / 4;
         let elapsedUnits = 0;
         let sourceNoteIndex = 0;
@@ -1885,27 +1936,43 @@ export default function CarnaticPage() {
               });
               sourceNoteIndex += 1;
               elapsedUnits += noteDurationUnits(note);
+              processedNotes += 1;
+              if (processedNotes % 50 === 0 || processedNotes === totalNotes) {
+                reportExportProgress("Processing notes", processedNotes, totalNotes, "notes");
+                await new Promise((resolve) => window.setTimeout(resolve, 0));
+                if (abortController.signal.aborted) return;
+              }
             }
           }
         }
+      }
 
-        for (let index = 0; index < scheduledNotes.length; index += 1) {
+      let audioNotesProcessed = 0;
+      reportExportProgress("Building note audio", 0, totalNotes, "notes");
+      for (const { scheduledNotes } of exportTables) {
+        let continuationDuration = 0;
+        for (let index = scheduledNotes.length - 1; index >= 0; index -= 1) {
           const current = scheduledNotes[index];
-          if (current.note.startsWith(";")) continue;
-          let duration = noteDurationUnits(current.note) * current.secondsPerUnit;
-          for (let nextIndex = index + 1; nextIndex < scheduledNotes.length; nextIndex += 1) {
-            const next = scheduledNotes[nextIndex];
-            if (!next.note.startsWith(";")) break;
-            duration += noteDurationUnits(next.note) * next.secondsPerUnit;
+          if (current.note.startsWith(";")) {
+            continuationDuration += noteDurationUnits(current.note) * current.secondsPerUnit;
+          } else {
+            audioEvents.push({
+              type: "note",
+              note: current.note,
+              time: current.timestamp,
+              duration: noteDurationUnits(current.note) * current.secondsPerUnit
+                + continuationDuration,
+              volume,
+              swaraIntervals: current.swaraIntervals,
+            });
+            continuationDuration = 0;
           }
-          audioEvents.push({
-            type: "note",
-            note: current.note,
-            time: current.timestamp,
-            duration,
-            volume,
-            swaraIntervals: current.swaraIntervals,
-          });
+          audioNotesProcessed += 1;
+          if (audioNotesProcessed % 50 === 0 || audioNotesProcessed === totalNotes) {
+            reportExportProgress("Building note audio", audioNotesProcessed, totalNotes, "notes");
+            await new Promise((resolve) => window.setTimeout(resolve, 0));
+            if (abortController.signal.aborted) return;
+          }
         }
       }
 
@@ -1926,6 +1993,9 @@ export default function CarnaticPage() {
       }
 
       setExportError("");
+      setExportStage("Preparing audio");
+      setExportProgress(0);
+      setExportProgressDetails({ completed: 0, total: 0, etaSeconds: null, itemLabel: "" });
       const blob = await createLessonVideo({
         duration: totalDuration,
         encoder: encoderSelection.encoder,
@@ -1936,11 +2006,15 @@ export default function CarnaticPage() {
         instrument,
         audioEvents,
         renderFrame: async (timestamp) => {
+          if (abortController.signal.aborted) {
+            throw new DOMException("Video export canceled.", "AbortError");
+          }
           playbackTimeRef.current = timestamp;
           flushSync(() => setPlaybackTime(timestamp));
           return html2canvas(target, {
             backgroundColor: "#fff8ed",
             logging: false,
+            scale: 1,
             useCORS: true,
             onclone: (clonedDocument) => {
               const activeTable = clonedDocument.querySelector(
@@ -1953,20 +2027,37 @@ export default function CarnaticPage() {
                 heading.remove();
               });
               clonedDocument.querySelector(".exercise-sections-description")?.remove();
+              clonedDocument.querySelector(".exclude-bulk-controls")?.remove();
             },
           });
         },
         renderBeatFrame: async () => {
+          if (abortController.signal.aborted) {
+            throw new DOMException("Video export canceled.", "AbortError");
+          }
           const beatPanel = exerciseCardRef.current?.querySelector(".beat-image-placeholder");
           if (!beatPanel) throw new Error("The beat animation image could not be found.");
           return html2canvas(beatPanel, {
             backgroundColor: "#fff8ed",
             logging: false,
+            scale: 1,
             useCORS: true,
           });
         },
-        onProgress: (progress) => setExportProgress(progress),
+        signal: abortController.signal,
+        onStage: (stage) => {
+          setExportStage(stage);
+          setExportProgress(0);
+          setExportProgressDetails({ completed: 0, total: 0, etaSeconds: null, itemLabel: "" });
+        },
+        onAudioProgress: (completed, total) => {
+          reportExportProgress("Rendering audio", completed, total, "audio seconds");
+        },
+        onProgress: (completed, total) => {
+          reportExportProgress("Rendering video", completed, total, "frames");
+        },
       });
+      if (abortController.signal.aborted) return;
       const file = createLessonVideoDownload(
         blob,
         currentExercise.title,
@@ -1976,14 +2067,24 @@ export default function CarnaticPage() {
       lessonVideoUrlRef.current = file.url;
       setReadyLessonVideo(file);
     } catch (error) {
-      setExportError(
-        error instanceof Error ? error.message : "The lesson video could not be created.",
-      );
+      if (!abortController.signal.aborted) {
+        setExportError(
+          error instanceof Error ? error.message : "The lesson video could not be created.",
+        );
+      }
     } finally {
+      if (exportAbortControllerRef.current === abortController) {
+        exportAbortControllerRef.current = null;
+      }
       playbackTimeRef.current = 0;
       setPlaybackTime(0);
       setExportingVideo(false);
     }
+  }
+
+  function cancelLessonVideoExport() {
+    exportAbortControllerRef.current?.abort();
+    setExportModalOpen(false);
   }
 
   function selectExportPreset(presetKey) {
@@ -2131,14 +2232,12 @@ export default function CarnaticPage() {
     ? "No Talam"
     : activeTalamName || currentExercise?.talamName || "No Talam";
   const displayedTalamBeats = currentPlaybackPosition?.noTalam ? 0 : activePlaybackBeats;
-  const currentBeatNumber =
-    currentPlaybackPosition?.beatNumber !== undefined
-      ? Number(currentPlaybackPosition.beatNumber)
-      : null;
-  const currentBeatCount =
-    currentPlaybackPosition?.beatCount !== undefined
-      ? Number(currentPlaybackPosition.beatCount)
-      : null;
+  const currentBeatNumber = Number.isFinite(currentPlaybackPosition?.beatNumber)
+    ? Number(currentPlaybackPosition.beatNumber)
+    : null;
+  const currentBeatCount = Number.isFinite(currentPlaybackPosition?.beatCount)
+    ? Number(currentPlaybackPosition.beatCount)
+    : null;
   const currentBeatProgress = isPlaybackAnimating
     ? getPlaybackBeatProgress(playbackSchedule, playbackTime, activePlaybackBpm)
     : 0;
@@ -3511,11 +3610,14 @@ export default function CarnaticPage() {
           selectedPresetKey={exportPresetKey}
           onSelectPreset={selectExportPreset}
           onProcess={exportLessonVideo}
-          onCancel={() => {
-            if (!exportingVideo) setExportModalOpen(false);
-          }}
+          onCancel={cancelLessonVideoExport}
           isProcessing={exportingVideo}
-          progress={{ value: exportProgress, format: exportFormat }}
+          progress={{
+            value: exportProgress,
+            format: exportFormat,
+            stage: exportStage,
+            details: exportProgressDetails,
+          }}
           error={exportError}
           video={readyLessonVideo}
         />
@@ -3876,7 +3978,12 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
       const secondsPerBeat = 60 / bpm;
       const talamPosition = noTalam
         ? null
-        : getTalamBeatPosition(playbackTime, beats, beatNumbers, bpm);
+        : getTalamBeatPosition(
+          getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime),
+          beats,
+          beatNumbers,
+          bpm,
+        );
       const current = getTableNotePosition(
         rows,
         playbackTime - tableStartTime,
@@ -3924,14 +4031,37 @@ function isBeatGroupStart(beatIndex, beats, beatGroups) {
 }
 
 function getPlaybackBeatProgress(tableSchedule, playbackTime, bpm) {
-  const table = tableSchedule.find(
+  const tableIndex = tableSchedule.findIndex(
     (entry) => playbackTime >= entry.tableStartTime
       && playbackTime < entry.tableStartTime + entry.duration * (entry.repeatCount || 1),
   );
+  const table = tableSchedule[tableIndex];
   if (!table) return 0;
   if (table.noTalam) return 0;
-  const beatDuration = 60 / bpm;
-  return (playbackTime % beatDuration) / beatDuration;
+  const activeBpm = table.bpm || bpm;
+  const beatDuration = 60 / activeBpm;
+  const talamTime = getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime);
+  return (talamTime % beatDuration) / beatDuration;
+}
+
+function getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime) {
+  const table = tableSchedule[tableIndex];
+  if (!table) return playbackTime;
+  const talamStartTime = Number.isFinite(table.talamStartTime)
+    ? table.talamStartTime
+    : table.tableStartTime - tableSchedule
+      .slice(0, tableIndex)
+      .reduce((noTalamDuration, previousTable) => {
+        if (!previousTable.noTalam) return noTalamDuration;
+        const previousDuration = previousTable.duration
+          + (previousTable.repeatDuration || previousTable.duration)
+            * Math.max(0, (previousTable.repeatCount || 1) - 1);
+        return noTalamDuration + Math.min(
+          previousDuration,
+          Math.max(0, table.tableStartTime - previousTable.tableStartTime),
+        );
+      }, 0);
+  return talamStartTime + playbackTime - table.tableStartTime;
 }
 
 function getTableNotePosition(rows, localPlaybackTime, secondsPerBeat, notesPerBeat) {
