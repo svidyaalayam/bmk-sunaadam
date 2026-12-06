@@ -54,9 +54,10 @@ not reset passwords for accounts that already exist.
 
 Users can register with a unique email address, sign in from the top-right
 account menu, update their profile, and request a password reset. New accounts
-are active immediately and receive the **Student** role. Profile details include
-first name, surname, parent's name, music teacher, contact number, address, and
-whether they study vocal or an instrument.
+must be verified using the link sent by email before they can sign in, and
+receive the **Student** role. Profile details include first name, surname,
+parent's name, music teacher, contact number, address, and whether they study
+vocal or an instrument.
 
 Manage roles from **Django Admin → Users** using the profile section:
 
@@ -68,11 +69,12 @@ The role is an application profile value. Django Admin access remains controlled
 by Django's `is_staff` and permissions; changing a user's profile role alone does
 not grant access to the Django Admin site.
 
-Password reset links are sent by email. Set `FRONTEND_BASE_URL` to the public
-site URL and configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
-`EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` in `.env`.
-The example `.env` uses Django's console email backend so reset links appear in
-the backend logs during local development. For deployment, use
+Verification and password reset links are sent by email. For local development,
+the default console email backend prints the links in the backend logs; inspect
+them with `docker compose logs -f backend`. Set `FRONTEND_BASE_URL` to the
+public site URL and configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+`EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` in `.env` for
+delivery through SMTP. For deployment, use
 `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend` and configure valid
 SMTP credentials.
 For an HTTPS deployment, set `SESSION_COOKIE_SECURE=1` and
