@@ -29,6 +29,8 @@ import {
   getNoteRange,
 } from "./frequencyAnalysis";
 import { resolveSessionRagamId } from "./sessionRagam";
+import { pickInitialCarnaticSelection } from "./sessionTree";
+import { SessionTreeDropdown } from "./SessionTreeDropdown";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
@@ -505,14 +507,17 @@ export default function CarnaticPage() {
           );
         }
 
+        const initialExercise =
+          pickInitialCarnaticSelection(data.sessions, data.exercises) || data.exercises[0];
+
         setSessions(data.sessions);
         setTalams(data.talams);
         setRagams(data.ragams);
         setExercises(data.exercises);
-        setSelectedSessionId(String(data.exercises[0].sessionId));
-        setSelectedExerciseId(String(data.exercises[0].id));
+        setSelectedSessionId(String(initialExercise.sessionId));
+        setSelectedExerciseId(String(initialExercise.id));
         setSelectedNotesPerBeat([]);
-        setSelectedMelakartaId(String(data.exercises[0].ragamId || ""));
+        setSelectedMelakartaId(String(initialExercise.ragamId || ""));
         setCurriculumError("");
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
@@ -3071,20 +3076,17 @@ export default function CarnaticPage() {
 
       <section className="carnatic-controls" aria-label="Curriculum selection">
         <div className="controls-row curriculum-row">
-          <label className="curriculum-select">
-            <span className="control-label">Session</span>
-            <select
-              value={selectedSessionId}
+          <div className="curriculum-select session-select">
+            <span id="carnatic-session-label" className="control-label">Session</span>
+            <SessionTreeDropdown
+              labelledBy="carnatic-session-label"
+              sessions={sessions}
+              exercises={exercises}
+              selectedSessionId={selectedSessionId}
               disabled={microphoneStarting || microphoneRecording}
-              onChange={(event) => chooseSession(event.target.value)}
-            >
-              {sessions.map((session) => (
-                <option value={String(session.id)} key={session.id}>
-                  {session.parentId ? `  └ ${session.name}` : session.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              onSelectSession={chooseSession}
+            />
+          </div>
 
           <label className="curriculum-select">
             <span className="control-label">Exercise</span>
