@@ -9,6 +9,7 @@ from .authentication import (
     auth_profile,
     auth_register,
     auth_terms,
+    auth_verify_email,
     csrf_token,
 )
 from .views import (
@@ -70,6 +71,7 @@ urlpatterns = [
     path("auth/me/", auth_me, name="auth-me"),
     path("auth/terms/", auth_terms, name="auth-terms"),
     path("auth/register/", auth_register, name="auth-register"),
+    path("auth/verify-email/", auth_verify_email, name="auth-verify-email"),
     path("auth/login/", auth_login, name="auth-login"),
     path("auth/logout/", auth_logout, name="auth-logout"),
     path("auth/profile/", auth_profile, name="auth-profile"),

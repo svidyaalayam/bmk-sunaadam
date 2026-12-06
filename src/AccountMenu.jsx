@@ -31,13 +31,26 @@ export default function AccountMenu() {
   const resetParams = new URLSearchParams(window.location.search);
   const resetUid = resetParams.get("uid") || "";
   const resetToken = resetParams.get("token") || "";
-  const [dialogOpen, setDialogOpen] = useState(Boolean(resetUid && resetToken));
+  const verifiedParam = resetParams.get("verified") || "";
+  const [dialogOpen, setDialogOpen] = useState(Boolean((resetUid && resetToken) || verifiedParam));
   const [view, setView] = useState(resetUid && resetToken ? "reset" : "login");
   const [form, setForm] = useState(EMPTY_FORM);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [terms, setTerms] = useState([]);
+
+  useEffect(() => {
+    if (!verifiedParam) return;
+    if (verifiedParam === "1") {
+      setMessage("Your email has been verified and your account is now active. You can sign in.");
+      setError("");
+    } else {
+      setError("This email verification link is invalid or has expired.");
+      setMessage("");
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+  }, [verifiedParam]);
 
   useEffect(() => {
     if (!dialogOpen || view !== "login") return;
@@ -125,8 +138,17 @@ export default function AccountMenu() {
         });
         closeDialog();
       } else if (view === "register") {
-        await register(form);
-        closeDialog();
+        const result = await register(form);
+        if (result?.verificationRequired) {
+          setView("login");
+          setForm((current) => ({ ...EMPTY_FORM, email: current.email }));
+          setMessage(
+            result.message ||
+              "Account created. Please check your email and click the verification link to activate your account.",
+          );
+        } else {
+          closeDialog();
+        }
       } else if (view === "profile") {
         await updateProfile(form);
         setMessage("Your details have been updated.");

@@ -10,9 +10,10 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
-from django.utils.encoding import force_str
-from django.utils.http import urlsafe_base64_decode
+from django.core.mail import send_mail
+from django.http import HttpResponseRedirect, JsonResponse
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
 
@@ -180,6 +181,7 @@ def auth_register(request):
         email=email,
         first_name=str(data.get("firstName", "")).strip()[:150],
         last_name=str(data.get("surname", "")).strip()[:150],
+        is_active=False,
     )
     try:
         validate_password(password, user)
@@ -208,8 +210,50 @@ def auth_register(request):
     except IntegrityError:
         return _error("An account with this email address already exists.")
 
-    login(request, user, backend="lessons.authentication_backend.EmailAuthenticationBackend")
-    return JsonResponse({"user": _user_data(user)}, status=201)
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = default_token_generator.make_token(user)
+    base_url = settings.FRONTEND_BASE_URL.rstrip("/")
+    verify_url = f"{base_url}/api/auth/verify-email/?uid={uid}&token={token}"
+    send_mail(
+        subject="Verify your BMK Sunaadam account",
+        message=(
+            "Welcome to BMK Sunaadam!\n\n"
+            f"Please verify your email address to activate your account:\n{verify_url}\n"
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[email],
+        fail_silently=False,
+    )
+    return JsonResponse(
+        {
+            "user": None,
+            "verificationRequired": True,
+            "message": "Account created. Please check your email and click the verification link to activate your account.",
+        },
+        status=201,
+    )
+
+
+def auth_verify_email(request):
+    if request.method != "GET":
+        return _error("Method not allowed.", 405)
+    uid_param = request.GET.get("uid", "")
+    token = request.GET.get("token", "")
+    base_url = settings.FRONTEND_BASE_URL.rstrip("/")
+
+    user = None
+    try:
+        uid = force_str(urlsafe_base64_decode(uid_param))
+        user = get_user_model().objects.get(pk=uid)
+    except (ValueError, TypeError, get_user_model().DoesNotExist):
+        user = None
+
+    if user is not None and isinstance(token, str) and default_token_generator.check_token(user, token):
+        if not user.is_active:
+            user.is_active = True
+            user.save(update_fields=["is_active"])
+        return HttpResponseRedirect(f"{base_url}/?verified=1")
+    return HttpResponseRedirect(f"{base_url}/?verified=0")
 
 
 def auth_login(request):

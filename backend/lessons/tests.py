@@ -801,8 +801,9 @@ class AccountApiTests(TestCase):
             **self.csrf_headers(),
         )
         self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.json()["verificationRequired"])
         user = get_user_model().objects.get(email="student@example.com")
-        self.assertTrue(user.is_active)
+        self.assertFalse(user.is_active)
         self.assertEqual(user.first_name, "Anu")
         self.assertEqual(user.last_name, "Rao")
         self.assertEqual(user.profile.role, UserProfile.Role.STUDENT)
@@ -810,7 +811,16 @@ class AccountApiTests(TestCase):
         self.assertEqual(user.profile.learning_mode, UserProfile.LearningMode.VOCAL)
         self.assertEqual(user.profile.default_shruthi, "normal-D")
         self.assertEqual(user.profile.instrument_name, "")
-        self.assertEqual(self.client.get("/api/auth/me/").json()["user"]["email"], user.email)
+        self.assertIsNone(self.client.get("/api/auth/me/").json()["user"])
+
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r"/api/auth/verify-email/\?uid=[^\s]+&token=[^\s]+", mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        verify_resp = self.client.get(match.group(0))
+        self.assertEqual(verify_resp.status_code, 302)
+        self.assertIn("verified=1", verify_resp["Location"])
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
 
         duplicate = self.client.post(
             "/api/auth/register/",
