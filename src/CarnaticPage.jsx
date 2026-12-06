@@ -31,6 +31,7 @@ import {
 import { resolveSessionRagamId } from "./sessionRagam";
 import { pickInitialCarnaticSelection } from "./sessionTree";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
+import { StudentExerciseProgress } from "./StudentExerciseProgress";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
@@ -121,7 +122,7 @@ function formatPlaybackTimestamp(seconds) {
 }
 
 export default function CarnaticPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading, authError } = useAuth();
   const dashboardMode = window.location.pathname === "/dash-board";
   const [sessions, setSessions] = useState(FALLBACK_SESSIONS);
   const [talams, setTalams] = useState(FALLBACK_TALAMS);
@@ -208,11 +209,19 @@ export default function CarnaticPage() {
   const [classWorkspaceError, setClassWorkspaceError] = useState("");
   const [classActionMessage, setClassActionMessage] = useState("");
   const [classActionBusy, setClassActionBusy] = useState(false);
+  const [studentExercisesData, setStudentExercisesData] = useState({ accesses: [], students: [] });
+  const [exerciseAccessBusy, setExerciseAccessBusy] = useState(false);
+  const [exerciseAccessMessage, setExerciseAccessMessage] = useState("");
+  const cleanPlaybackRef = useRef({ active: false, exerciseId: null, partKeys: [] });
+  const pendingPartKeyRef = useRef("");
   const [classForm, setClassForm] = useState({ name: "", teacherId: "", studentIds: [] });
   const [homeworkForm, setHomeworkForm] = useState({
     title: "",
     description: "",
     dueDate: "",
+    sessionId: "",
+    exerciseId: "",
+    partKey: "",
   });
   const [recordingSaveBusy, setRecordingSaveBusy] = useState(false);
   const [loadingRecordingId, setLoadingRecordingId] = useState(null);
@@ -480,56 +489,69 @@ export default function CarnaticPage() {
     return idx >= 0 ? idx : 0;
   }
 
+  async function reloadCurriculum({ signal, preserveSelection = false } = {}) {
+    const response = await fetch("/api/curriculum/", {
+      signal,
+      credentials: "include",
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).trim();
+      throw new Error(
+        `GET /api/curriculum/ returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : "."}`,
+      );
+    }
+
+    const data = await response.json();
+    if (
+      !Array.isArray(data.sessions) ||
+      !Array.isArray(data.talams) ||
+      !Array.isArray(data.ragams) ||
+      !Array.isArray(data.exercises)
+    ) {
+      throw new Error("The curriculum API response is missing expected list fields.");
+    }
+    if (!data.sessions.length || !data.exercises.length) {
+      throw new Error(
+        "The backend returned an empty curriculum. Check that the database is populated and seed_lessons completed.",
+      );
+    }
+
+    setSessions(data.sessions);
+    setTalams(data.talams);
+    setRagams(data.ragams);
+    setExercises(data.exercises);
+
+    if (!preserveSelection) {
+      const params = new URLSearchParams(window.location.search);
+      const requestedExerciseId = params.get("exercise");
+      const requestedPartKey = params.get("part") || "";
+      const requestedExercise = requestedExerciseId
+        ? data.exercises.find((item) => String(item.id) === String(requestedExerciseId))
+        : null;
+      const initialExercise =
+        requestedExercise ||
+        pickInitialCarnaticSelection(data.sessions, data.exercises) ||
+        data.exercises[0];
+
+      pendingPartKeyRef.current = requestedExercise ? requestedPartKey : "";
+      setSelectedSessionId(String(initialExercise.sessionId));
+      setSelectedExerciseId(String(initialExercise.id));
+      setSelectedNotesPerBeat([]);
+      setSelectedMelakartaId(String(initialExercise.ragamId || ""));
+    }
+    setCurriculumError("");
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    const loadCurriculum = async () => {
-      try {
-        const response = await fetch("/api/curriculum/", { signal: controller.signal });
-        if (!response.ok) {
-          const detail = (await response.text()).trim();
-          throw new Error(
-            `GET /api/curriculum/ returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : "."}`,
-          );
-        }
-
-        const data = await response.json();
-        if (
-          !Array.isArray(data.sessions) ||
-          !Array.isArray(data.talams) ||
-          !Array.isArray(data.ragams) ||
-          !Array.isArray(data.exercises)
-        ) {
-          throw new Error("The curriculum API response is missing expected list fields.");
-        }
-        if (!data.sessions.length || !data.exercises.length) {
-          throw new Error(
-            "The backend returned an empty curriculum. Check that the database is populated and seed_lessons completed.",
-          );
-        }
-
-        const initialExercise =
-          pickInitialCarnaticSelection(data.sessions, data.exercises) || data.exercises[0];
-
-        setSessions(data.sessions);
-        setTalams(data.talams);
-        setRagams(data.ragams);
-        setExercises(data.exercises);
-        setSelectedSessionId(String(initialExercise.sessionId));
-        setSelectedExerciseId(String(initialExercise.id));
-        setSelectedNotesPerBeat([]);
-        setSelectedMelakartaId(String(initialExercise.ragamId || ""));
-        setCurriculumError("");
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setCurriculumError(
-          error instanceof Error ? error.message : "Could not load curriculum from the backend API.",
-        );
-      }
-    };
-
-    loadCurriculum();
+    reloadCurriculum({ signal: controller.signal }).catch((error) => {
+      if (error instanceof Error && error.name === "AbortError") return;
+      setCurriculumError(
+        error instanceof Error ? error.message : "Could not load curriculum from the backend API.",
+      );
+    });
     return () => controller.abort();
-  }, []);
+  }, [user?.id, user?.role]);
 
   const sessionExercises = exercises.filter(
     (exercise) => String(exercise.sessionId) === String(selectedSessionId),
@@ -539,12 +561,27 @@ export default function CarnaticPage() {
     sessionExercises[0] ||
     null;
 
+  async function refreshStudentExercises(signal) {
+    if (!user) {
+      setStudentExercisesData({ accesses: [], students: [] });
+      return;
+    }
+    const data = await apiFetch("/api/student-exercises/", { signal });
+    setStudentExercisesData({
+      accesses: data.accesses || [],
+      students: data.students || [],
+    });
+  }
+
   async function refreshClassWorkspace(signal) {
-    const requests = [apiFetch("/api/music-classes/", { signal })];
+    const requests = [
+      apiFetch("/api/music-classes/", { signal }),
+      apiFetch("/api/student-exercises/", { signal }),
+    ];
     if (user?.role === "teacher" || user?.role === "student") {
       requests.push(apiFetch("/api/homeworks/", { signal }));
     }
-    const [classResult, homeworkResult] = await Promise.all(requests);
+    const [classResult, studentExResult, homeworkResult] = await Promise.all(requests);
     if (!Array.isArray(classResult.classes)) {
       throw new Error("The music classes API returned an invalid response.");
     }
@@ -552,6 +589,10 @@ export default function CarnaticPage() {
       classes: classResult.classes,
       teachers: classResult.teachers || [],
       students: classResult.students || [],
+    });
+    setStudentExercisesData({
+      accesses: studentExResult?.accesses || [],
+      students: studentExResult?.students || [],
     });
     setClassHomeworks(homeworkResult?.homeworks || []);
     setSelectedTeachingClassId((current) => (
@@ -566,6 +607,7 @@ export default function CarnaticPage() {
     if (!dashboardMode || !user) {
       setMusicClassData({ classes: [], teachers: [], students: [] });
       setClassHomeworks([]);
+      setStudentExercisesData({ accesses: [], students: [] });
       return undefined;
     }
     const controller = new AbortController();
@@ -847,6 +889,16 @@ export default function CarnaticPage() {
     : playbackSchedule.reduce((total, table) => total + table.duration, 0);
 
   useEffect(() => {
+    const targetPartKey = pendingPartKeyRef.current;
+    if (!targetPartKey || !currentExercise || !displaySchedule.length) return;
+    const allKeys = [...new Set(displaySchedule.map((table) => table.partKey).filter(Boolean))];
+    if (allKeys.includes(targetPartKey)) {
+      setExcludedPartKeys(allKeys.filter((key) => key !== targetPartKey));
+    }
+    pendingPartKeyRef.current = "";
+  }, [currentExercise?.id, displaySchedule.length]);
+
+  useEffect(() => {
     if (playbackState !== "counting" || countdown === null) return undefined;
 
     const timer = window.setTimeout(() => {
@@ -882,6 +934,23 @@ export default function CarnaticPage() {
         && nextTime >= playbackRangeEndRef.current;
       previous = now;
       if ((!recordedAudio && nextTime >= totalDuration) || recordingEnded || rangeEnded) {
+        if (
+          !recordedAudio &&
+          !rangeEnded &&
+          cleanPlaybackRef.current.active &&
+          cleanPlaybackRef.current.exerciseId &&
+          cleanPlaybackRef.current.partKeys.length
+        ) {
+          const { exerciseId: listenedExerciseId, partKeys } = cleanPlaybackRef.current;
+          if (!playInLoop) {
+            cleanPlaybackRef.current = { active: false, exerciseId: null, partKeys: [] };
+          }
+          apiFetch(`/api/student-exercises/${listenedExerciseId}/part-listen/`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ partKeys }),
+          }).catch(() => {});
+        }
         if (!rangeEnded && playInLoop && totalDuration > 0) {
           if (recordedAudio) {
             recordedAudio.currentTime = 0;
@@ -1038,13 +1107,35 @@ export default function CarnaticPage() {
   ]);
 
   async function playPlayback() {
-    if (!currentExercise || totalDuration <= 0) return;
+    if (!user || !currentExercise || totalDuration <= 0) return;
+    if (user?.role === "student" && !currentExercise.hasAccess) return;
     audioRef.current?.resume?.();
     if (playbackState === "paused") {
       setPlaybackState("playing");
       return;
     }
     setPlaybackSource("instrument");
+
+    if (
+      user?.role === "student" &&
+      currentExercise.hasAccess &&
+      playbackTimeRef.current === 0
+    ) {
+      const activePartKeys = [
+        ...new Set(
+          displaySchedule
+            .filter((table) => !table.isExcluded && table.partKey)
+            .map((table) => table.partKey),
+        ),
+      ];
+      cleanPlaybackRef.current = {
+        active: activePartKeys.length > 0,
+        exerciseId: currentExercise.id,
+        partKeys: activePartKeys,
+      };
+    } else {
+      cleanPlaybackRef.current = { active: false, exerciseId: null, partKeys: [] };
+    }
 
     startAudioAndCountdown();
   }
@@ -1057,7 +1148,7 @@ export default function CarnaticPage() {
   }
 
   async function startMicrophoneRecording() {
-    if (!currentExercise || playbackState !== "stopped") return;
+    if (!user || !currentExercise || playbackState !== "stopped") return;
     const exerciseId = String(currentExercise.id);
     const capturePlaybackSchedule = buildTableSchedule(
       exerciseSections,
@@ -1738,7 +1829,14 @@ export default function CarnaticPage() {
         }),
       });
       await refreshClassWorkspace();
-      setHomeworkForm({ title: "", description: "", dueDate: "" });
+      setHomeworkForm({
+        title: "",
+        description: "",
+        dueDate: "",
+        sessionId: "",
+        exerciseId: "",
+        partKey: "",
+      });
       setClassActionMessage("Homework assigned to the class.");
     } catch (error) {
       setClassWorkspaceError(
@@ -2107,6 +2205,7 @@ export default function CarnaticPage() {
   }
 
   function stopPlayback() {
+    cleanPlaybackRef.current = { active: false, exerciseId: null, partKeys: [] };
     if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
     animationRef.current = null;
     playbackTimeRef.current = 0;
@@ -2277,30 +2376,45 @@ export default function CarnaticPage() {
           <AccountMenu />
         </nav>
 
-        <section className="dashboard-header">
-          <p className="card-label">YOUR PRACTICE</p>
-          <h1>Practice dashboard</h1>
-          <p>Review your saved recordings and listening progress.</p>
-        </section>
-
-        {recordingArchiveError && (
-          <p className="practice-recording-error" role="alert">{recordingArchiveError}</p>
-        )}
-        {classWorkspaceError && (
-          <p className="practice-recording-error" role="alert">{classWorkspaceError}</p>
-        )}
-        {classActionMessage && (
-          <p className="class-action-message" role="status">{classActionMessage}</p>
-        )}
         {!user ? (
-          <section className="saved-recordings-panel">
-            <h2>Sign in to view your dashboard</h2>
+          <section className="saved-recordings-panel" role={authError ? "alert" : undefined}>
+            <h2>
+              {authError
+                ? "Account is not active, contact admin team for activating the account."
+                : "Sign in to view your dashboard"}
+            </h2>
             <p className="saved-recordings-empty">
-              Your saved recordings and practice progress are available after you sign in.
+              {authError
+                ? authError
+                : "Your saved recordings and practice progress are available after you sign in."}
             </p>
           </section>
         ) : (
-          <section className="dashboard-recordings">
+          <>
+            <section className="dashboard-header">
+              <p className="card-label">YOUR PRACTICE</p>
+              <h1>Practice dashboard</h1>
+              <p>Review your saved recordings and listening progress.</p>
+              <p className="dashboard-expiry-badge">
+                Account expiry:{" "}
+                <strong>
+                  {user.accountExpiryDate
+                    ? new Date(`${user.accountExpiryDate}T00:00:00`).toLocaleDateString()
+                    : "No expiry"}
+                </strong>
+              </p>
+            </section>
+
+            {recordingArchiveError && (
+              <p className="practice-recording-error" role="alert">{recordingArchiveError}</p>
+            )}
+            {classWorkspaceError && (
+              <p className="practice-recording-error" role="alert">{classWorkspaceError}</p>
+            )}
+            {classActionMessage && (
+              <p className="class-action-message" role="status">{classActionMessage}</p>
+            )}
+            <section className="dashboard-recordings">
             <h2>Saved recordings</h2>
             {savedRecordings.length ? (
               <div className="dashboard-table-wrap">
@@ -2377,6 +2491,15 @@ export default function CarnaticPage() {
               )
             )}
           </section>
+
+        {user && (
+          <StudentExerciseProgress
+            user={user}
+            sessions={sessions}
+            exercises={exercises}
+            studentExercisesData={studentExercisesData}
+            onReload={() => refreshStudentExercises()}
+          />
         )}
 
         {user?.role === "admin" && (
@@ -2542,6 +2665,79 @@ export default function CarnaticPage() {
                           required
                         />
                       </label>
+                      {(() => {
+                        const hwSessionId =
+                          homeworkForm.sessionId || String(exercises[0]?.sessionId || "");
+                        const hwSessionExercises = exercises.filter(
+                          (ex) => String(ex.sessionId) === String(hwSessionId),
+                        );
+                        const hwExercise =
+                          hwSessionExercises.find(
+                            (ex) => String(ex.id) === String(homeworkForm.exerciseId),
+                          ) || null;
+                        const hwParts = hwExercise ? getExercisePartOptions(hwExercise) : [];
+                        return (
+                          <div className="controls-row curriculum-row">
+                            <div className="curriculum-select session-select">
+                              <span id="homework-session-label" className="control-label">
+                                Session
+                              </span>
+                              <SessionTreeDropdown
+                                labelledBy="homework-session-label"
+                                sessions={sessions}
+                                exercises={exercises}
+                                selectedSessionId={hwSessionId}
+                                onSelectSession={(nextSessionId) => {
+                                  setHomeworkForm((current) => ({
+                                    ...current,
+                                    sessionId: String(nextSessionId),
+                                    exerciseId: "",
+                                    partKey: "",
+                                  }));
+                                }}
+                              />
+                            </div>
+                            <label className="curriculum-select">
+                              <span className="control-label">Exercise (optional)</span>
+                              <select
+                                value={homeworkForm.exerciseId}
+                                onChange={(event) => setHomeworkForm((current) => ({
+                                  ...current,
+                                  sessionId: hwSessionId,
+                                  exerciseId: event.target.value,
+                                  partKey: "",
+                                }))}
+                              >
+                                <option value="">None (general homework)</option>
+                                {hwSessionExercises.map((ex) => (
+                                  <option key={ex.id} value={String(ex.id)}>
+                                    {ex.title}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {hwExercise && (
+                              <label className="curriculum-select">
+                                <span className="control-label">Playback part / table</span>
+                                <select
+                                  value={homeworkForm.partKey}
+                                  onChange={(event) => setHomeworkForm((current) => ({
+                                    ...current,
+                                    partKey: event.target.value,
+                                  }))}
+                                >
+                                  <option value="">All parts (full exercise)</option>
+                                  {hwParts.map((part) => (
+                                    <option key={part.partKey} value={part.partKey}>
+                                      {part.partLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <label>
                         Instructions or target
                         <textarea
@@ -2582,6 +2778,25 @@ export default function CarnaticPage() {
                           return (
                             <article className="class-homework-card" key={homework.id}>
                               <h4>{homework.title}</h4>
+                              {homework.exerciseId && (
+                                <p className="class-homework-exercise-link">
+                                  <span>
+                                    {homework.sessionName ? `${homework.sessionName} ? ` : ""}
+                                    {homework.exerciseTitle}
+                                    {homework.partLabel ? ` ? ${homework.partLabel}` : ""}
+                                  </span>{" "}
+                                  <a
+                                    className="secondary tiny-btn button-link"
+                                    href={`/?exercise=${homework.exerciseId}${
+                                      homework.partKey
+                                        ? `&part=${encodeURIComponent(homework.partKey)}`
+                                        : ""
+                                    }`}
+                                  >
+                                    View/Play
+                                  </a>
+                                </p>
+                              )}
                               {homework.dueDate && <p>Due {homework.dueDate}</p>}
                               {homework.description && <p>{homework.description}</p>}
                               <ul>
@@ -3055,6 +3270,39 @@ export default function CarnaticPage() {
             )}
           </section>
         )}
+          </>
+        )}
+      </main>
+    );
+  }
+
+  if (authLoading) {
+    return (
+      <main className="page carnatic-page">
+        <nav className="top-nav" aria-label="Main navigation">
+          <span aria-current="page">Carnatic notes</span>
+          <a href="/shruthi">Shruthi tuner</a>
+          <a href="/about">About &amp; guide</a>
+          <AccountMenu />
+        </nav>
+        <p className="status">Loading...</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="page carnatic-page">
+        <nav className="top-nav" aria-label="Main navigation">
+          <span aria-current="page">Carnatic notes</span>
+          <a href="/shruthi">Shruthi tuner</a>
+          <a href="/about">About &amp; guide</a>
+          <AccountMenu />
+        </nav>
+        <section className="student-access-gate" role="region" aria-label="Access denied">
+          <h2>Access denied</h2>
+          <p>{authError || "You must sign in to view Carnatic notes and exercises."}</p>
+        </section>
       </main>
     );
   }
@@ -3377,6 +3625,7 @@ export default function CarnaticPage() {
       </section>
 
       <div ref={exerciseCardRef} className="exercise-record-area">
+        {!(user?.role === "student" && currentExercise && !currentExercise.hasAccess) && (
         <div
           className={`transport-controls${isPlaying && !controlsVisible ? " transport-controls--auto-hidden" : ""}`}
           role="group"
@@ -3482,6 +3731,7 @@ export default function CarnaticPage() {
             )}
           </div>
         </div>
+        )}
 
         {(microphoneRecording ||
           (recordingUrl && recordingExerciseId === String(currentExercise?.id || "")) ||
@@ -3571,23 +3821,89 @@ export default function CarnaticPage() {
         )}
 
         {currentExercise ? (
-          <Exercise
-            exercise={activeExercise}
-            sections={activeExerciseSections}
-            tableSchedule={displaySchedule}
-            beats={activePlaybackBeats}
-            cyclesPerRow={activeCyclesPerRow}
-            beatGroups={activeBeatGroups}
-            beatNumbers={activeBeatNumbers}
-            playbackTime={playbackTime}
-            bpm={activePlaybackBpm}
-            controlsDisabled={microphoneStarting || microphoneRecording}
-            onToggleExclude={toggleExcludePart}
-            onExcludeAll={excludeAllTables}
-            onExcludeNone={excludeNoTables}
-            onToggleNotesPerBeat={toggleNotesPerBeatFilter}
-            selectedNotesPerBeat={selectedNotesPerBeat}
-          />
+          user?.role === "student" && !currentExercise.hasAccess ? (
+            <section className="student-access-gate" role="region" aria-label="Exercise access required">
+              <h2>{currentExercise.title}</h2>
+              <p>You don't have access to this exercise. Request for access.</p>
+              {exerciseAccessMessage && (
+                <p className="class-action-message" role="status">{exerciseAccessMessage}</p>
+              )}
+              <div className="student-access-gate-actions">
+                {currentExercise.accessStatus === "pending" ? (
+                  <>
+                    <span className="progress-badge progress-badge--pending">
+                      Access request pending approval
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={exerciseAccessBusy}
+                      onClick={async () => {
+                        setExerciseAccessBusy(true);
+                        try {
+                          await reloadCurriculum({ preserveSelection: true });
+                        } finally {
+                          setExerciseAccessBusy(false);
+                        }
+                      }}
+                    >
+                      Refresh access
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={exerciseAccessBusy}
+                    onClick={async () => {
+                      setExerciseAccessBusy(true);
+                      setExerciseAccessMessage("");
+                      try {
+                        await apiFetch("/api/student-exercises/request/", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ exerciseId: Number(currentExercise.id) }),
+                        });
+                        setExercises((prev) =>
+                          prev.map((ex) =>
+                            String(ex.id) === String(currentExercise.id)
+                              ? { ...ex, accessStatus: "pending" }
+                              : ex,
+                          ),
+                        );
+                        setExerciseAccessMessage("Access request sent to your teacher and admin.");
+                      } catch (err) {
+                        setExerciseAccessMessage(
+                          err instanceof Error ? err.message : "Could not send access request.",
+                        );
+                      } finally {
+                        setExerciseAccessBusy(false);
+                      }
+                    }}
+                  >
+                    {exerciseAccessBusy ? "Requesting..." : "Request for access"}
+                  </button>
+                )}
+              </div>
+            </section>
+          ) : (
+            <Exercise
+              exercise={activeExercise}
+              sections={activeExerciseSections}
+              tableSchedule={displaySchedule}
+              beats={activePlaybackBeats}
+              cyclesPerRow={activeCyclesPerRow}
+              beatGroups={activeBeatGroups}
+              beatNumbers={activeBeatNumbers}
+              playbackTime={playbackTime}
+              bpm={activePlaybackBpm}
+              controlsDisabled={microphoneStarting || microphoneRecording}
+              onToggleExclude={toggleExcludePart}
+              onExcludeAll={excludeAllTables}
+              onExcludeNone={excludeNoTables}
+              onToggleNotesPerBeat={toggleNotesPerBeatFilter}
+              selectedNotesPerBeat={selectedNotesPerBeat}
+            />
+          )
         ) : (
           <p className="status">No exercises are assigned to this session yet.</p>
         )}
@@ -3628,6 +3944,49 @@ export default function CarnaticPage() {
   );
 }
 
+function getExercisePartOptions(exercise) {
+  if (!exercise) return [];
+  const parts = [];
+  const seen = new Set();
+  const sequence = exercise.playbackSequence || [];
+  if (sequence.length) {
+    sequence.forEach((step, index) => {
+      const key = String(step.id ?? `step-${index}`);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const npb = Math.max(1, step.notesPerBeat || 1);
+      const unit = npb === 1 ? "note/beat" : "notes/beat";
+      const name = (step.name || "").trim() || `Part ${index + 1}`;
+      parts.push({ partKey: key, partLabel: `${name} · ${npb} ${unit}` });
+    });
+    return parts;
+  }
+
+  const sections = exercise.sections || [];
+  const hasTalamSection = sections.some((section) => !section.noTalam) || !sections.length;
+  for (const section of sections) {
+    if (section.noTalam) {
+      const key = `section-${section.id}-no-talam`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        parts.push({ partKey: key, partLabel: `${section.title} (No Talam)` });
+      }
+    }
+  }
+  if (hasTalamSection) {
+    for (let idx = 0; idx < 4; idx += 1) {
+      const npb = idx + 1;
+      const unit = npb === 1 ? "note/beat" : "notes/beat";
+      const key = `table-${idx}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        parts.push({ partKey: key, partLabel: `${npb} ${unit}` });
+      }
+    }
+  }
+  return parts;
+}
+
 function HomeworkCompletionCard({ homework, onSaved }) {
   const [completed, setCompleted] = useState(homework.completed);
   const [note, setNote] = useState(homework.completionNote || "");
@@ -3662,6 +4021,23 @@ function HomeworkCompletionCard({ homework, onSaved }) {
     <article className="class-homework-card">
       <p className="class-homework-class">{homework.className}</p>
       <h3>{homework.title}</h3>
+      {homework.exerciseId && (
+        <div className="class-homework-exercise-link">
+          <span>
+            {homework.sessionName ? `${homework.sessionName} ? ` : ""}
+            {homework.exerciseTitle}
+            {homework.partLabel ? ` ? ${homework.partLabel}` : ""}
+          </span>
+          <a
+            className="secondary button-link"
+            href={`/?exercise=${homework.exerciseId}${
+              homework.partKey ? `&part=${encodeURIComponent(homework.partKey)}` : ""
+            }`}
+          >
+            View/Play
+          </a>
+        </div>
+      )}
       {homework.dueDate && <p className="class-homework-due">Due {homework.dueDate}</p>}
       {homework.description && <p>{homework.description}</p>}
       <form className="homework-completion-form" onSubmit={saveCompletion}>

@@ -15,6 +15,7 @@ const EMPTY_FORM = {
   defaultShruthi: "normal-G",
   password: "",
   passwordConfirm: "",
+  acceptedTerms: false,
 };
 
 const VIEW_TITLES = {
@@ -36,6 +37,22 @@ export default function AccountMenu() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [terms, setTerms] = useState([]);
+
+  useEffect(() => {
+    if (!dialogOpen || view !== "login") return;
+    let active = true;
+    apiFetch("/api/auth/terms/")
+      .then((data) => {
+        if (active) setTerms(data.terms || []);
+      })
+      .catch(() => {
+        if (active) setTerms([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dialogOpen, view]);
 
   useEffect(() => {
     if (view === "profile" && user) {
@@ -82,10 +99,11 @@ export default function AccountMenu() {
   }
 
   function updateField(event) {
-    const { name, value } = event.target;
+    const { name, type, checked, value } = event.target;
+    const nextValue = type === "checkbox" ? checked : value;
     setForm((current) => ({
       ...current,
-      [name]: value,
+      [name]: nextValue,
       ...(name === "learningMode" && value !== "instrument" ? { instrumentName: "" } : {}),
     }));
   }
@@ -97,7 +115,14 @@ export default function AccountMenu() {
     setMessage("");
     try {
       if (view === "login") {
-        await login({ email: form.email, password: form.password });
+        if (terms.length > 0 && !form.acceptedTerms) {
+          throw new Error("You must accept the terms and conditions to sign in.");
+        }
+        await login({
+          email: form.email,
+          password: form.password,
+          acceptedTerms: Boolean(form.acceptedTerms),
+        });
         closeDialog();
       } else if (view === "register") {
         await register(form);
@@ -186,7 +211,29 @@ export default function AccountMenu() {
                 <>
                   <label>Email<input type="email" name="email" value={form.email} onChange={updateField} autoComplete="email" required /></label>
                   <label>Password<input type="password" name="password" value={form.password} onChange={updateField} autoComplete="current-password" required /></label>
-                  <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+                  {terms.length > 0 && (
+                    <div className="terms-box">
+                      <p className="terms-box-title">Terms and Conditions</p>
+                      <ol className="terms-list">
+                        {terms.map((item) => (
+                          <li key={item.id}>
+                            <strong>{item.title}</strong>
+                            {item.content && <p>{item.content}</p>}
+                          </li>
+                        ))}
+                      </ol>
+                      <label className="terms-accept-checkbox">
+                        <input
+                          type="checkbox"
+                          name="acceptedTerms"
+                          checked={Boolean(form.acceptedTerms)}
+                          onChange={updateField}
+                        />
+                        <span>I accept the Terms and Conditions</span>
+                      </label>
+                    </div>
+                  )}
+                  <button type="submit" disabled={busy || (terms.length > 0 && !form.acceptedTerms)}>{busy ? "Signing in…" : "Sign in"}</button>
                   <div className="account-form-links">
                     <button type="button" className="account-link" onClick={() => openView("forgot")}>Forgot password?</button>
                     <button type="button" className="account-link" onClick={() => openView("register")}>Create an account</button>

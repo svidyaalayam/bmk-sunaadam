@@ -16,7 +16,7 @@ from django.utils.http import urlsafe_base64_decode
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
 
-from .models import UserProfile
+from .models import TermsAndCondition, UserProfile
 
 
 SHRUTHI_VALUES = {
@@ -67,6 +67,25 @@ def _profile_for(user):
     return profile
 
 
+def enforce_account_active(user):
+    if not user or not user.is_authenticated:
+        return False, False
+    profile = _profile_for(user)
+    expired = profile.is_expired()
+    if expired and user.is_active:
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+    if not user.is_active or expired:
+        return False, expired
+    return True, False
+
+
+def _inactive_account_message(expired):
+    if expired:
+        return "Your account has expired and is inactive. Please contact an admin to extend your expiry date and activate your account."
+    return "Your account is inactive. Please contact an admin to activate your account."
+
+
 def _user_data(user):
     profile = _profile_for(user)
     return {
@@ -82,6 +101,9 @@ def _user_data(user):
         "instrumentName": profile.instrument_name,
         "defaultShruthi": profile.default_shruthi,
         "role": profile.role,
+        "accountExpiryDate": (
+            profile.account_expiry_date.isoformat() if profile.account_expiry_date else None
+        ),
     }
 
 
@@ -95,7 +117,26 @@ def csrf_token(request):
 def auth_me(request):
     if request.method != "GET":
         return _error("Method not allowed.", 405)
-    return JsonResponse({"user": _user_data(request.user) if request.user.is_authenticated else None})
+    if not request.user.is_authenticated:
+        return JsonResponse({"user": None})
+    active, expired = enforce_account_active(request.user)
+    if not active:
+        logout(request)
+        return JsonResponse({
+            "user": None,
+            "accountExpired": expired,
+            "accountInactive": True,
+            "error": _inactive_account_message(expired),
+        })
+    return JsonResponse({"user": _user_data(request.user)})
+
+
+def auth_terms(request):
+    if request.method != "GET":
+        return _error("Method not allowed.", 405)
+    return JsonResponse({
+        "terms": [item.as_dict() for item in TermsAndCondition.objects.filter(is_active=True)]
+    })
 
 
 def auth_register(request):
@@ -179,13 +220,38 @@ def auth_login(request):
     except ValueError as error:
         return _error(str(error))
 
+    if TermsAndCondition.objects.filter(is_active=True).exists() and data.get("acceptedTerms") is not True:
+        return _error("You must accept the terms and conditions to sign in.", 400)
+
     email = str(data.get("email", "")).strip().lower()
     password = data.get("password")
     if not isinstance(password, str) or not password:
         return _error("Email or password is incorrect.", 400)
     user = authenticate(request, username=email, password=password)
     if user is None:
+        User = get_user_model()
+        candidate = (
+            User.objects.filter(email__iexact=email).first()
+            or User.objects.filter(profile__email__iexact=email).first()
+        )
+        if candidate and candidate.check_password(password):
+            profile = _profile_for(candidate)
+            expired = profile.is_expired()
+            if expired and candidate.is_active:
+                candidate.is_active = False
+                candidate.save(update_fields=["is_active"])
+            if not candidate.is_active or expired:
+                return _error(_inactive_account_message(expired), 403)
         return _error("Email or password is incorrect.", 400)
+
+    profile = _profile_for(user)
+    expired = profile.is_expired()
+    if expired and user.is_active:
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+    if not user.is_active or expired:
+        return _error(_inactive_account_message(expired), 403)
+
     login(request, user)
     return JsonResponse({"user": _user_data(user)})
 

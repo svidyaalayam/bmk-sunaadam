@@ -3840,3 +3840,268 @@ td {
     grid-template-columns: 1fr;
   }
 }
+
+/* Student Exercise Access & Progress */
+.student-access-gate {
+  margin-top: 1.5rem;
+  padding: 1.75rem;
+  border: 1px solid rgba(25, 42, 46, 0.14);
+  border-radius: 14px;
+  background: #fbf8f1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.student-access-gate h2 {
+  margin: 0;
+}
+
+.student-access-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.student-exercise-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.student-exercise-card {
+  border: 1px solid rgba(25, 42, 46, 0.14);
+  border-radius: 14px;
+  padding: 1.15rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.student-exercise-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.student-exercise-card-header h3 {
+  margin: 0;
+}
+
+.student-exercise-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+  border: 1px solid rgba(25, 42, 46, 0.2);
+  color: inherit;
+}
+
+.progress-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #eef2f5;
+  color: #1f333a;
+}
+
+.progress-pill--complete {
+  background: #daf5e3;
+  color: #145c2f;
+}
+
+.progress-badge {
+  display: inline-block;
+  padding: 0.15rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.progress-badge--agreed {
+  background: #daf5e3;
+  color: #145c2f;
+}
+
+.progress-badge--practice {
+  background: #fde8e4;
+  color: #9b2617;
+}
+
+.progress-badge--pending {
+  background: #f4efe4;
+  color: #6b5629;
+}
+
+.student-tick-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.student-full-exercise-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: #faf7f0;
+}
+
+.student-tick-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.teacher-verify-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.teacher-student-answer {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.teacher-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.tiny-btn {
+  padding: 0.22rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.student-progress-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.grant-access-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.85rem;
+}
+
+.class-homework-exercise-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0.35rem 0 0.5rem;
+  font-weight: 600;
+}
+
+.terms-box {
+  border: 1px solid #d8cab8;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #faf6ef;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.terms-box-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5e5146;
+}
+
+.terms-list {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  max-height: 150px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #e4d8c8;
+  border-radius: 8px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #2b221c;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.terms-list li strong {
+  display: block;
+  color: #1c1612;
+}
+
+.terms-list p {
+  margin: 2px 0 0;
+  color: #5e5146;
+}
+
+.account-form .terms-accept-checkbox {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #2b221c;
+  cursor: pointer;
+}
+
+.account-form .terms-accept-checkbox input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #7d3618;
+  cursor: pointer;
+}
+
+.dashboard-expiry-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #faf6ef;
+  border: 1px solid #d8cab8;
+  color: #5e5146;
+  font-size: 0.88rem;
+}

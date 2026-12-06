@@ -24,6 +24,7 @@ from .models import (
     Session,
     Talam,
     TeacherRecordingComment,
+    TermsAndCondition,
     UserProfile,
 )
 
@@ -43,6 +44,7 @@ class UserProfileInline(admin.StackedInline):
         "learning_mode",
         "instrument_name",
         "default_shruthi",
+        "account_expiry_date",
     )
 
 
@@ -54,6 +56,8 @@ class SunaadamUserAdmin(UserAdmin):
         "first_name",
         "last_name",
         "profile_role",
+        "profile_expiry_date",
+        "is_active",
         "is_staff",
     )
     list_filter = ("profile__role", "is_staff", "is_superuser", "is_active")
@@ -62,6 +66,10 @@ class SunaadamUserAdmin(UserAdmin):
     @admin.display(description="Role")
     def profile_role(self, obj):
         return getattr(getattr(obj, "profile", None), "role", "")
+
+    @admin.display(description="Expiry date")
+    def profile_expiry_date(self, obj):
+        return getattr(getattr(obj, "profile", None), "account_expiry_date", None)
 
 
 admin.site.unregister(User)
@@ -507,3 +515,11 @@ class ExerciseAdmin(admin.ModelAdmin):
 class LegacyLessonAdmin(admin.ModelAdmin):
     list_display = ("title", "talam_beats", "note_duration_fixed")
     search_fields = ("title", "notes")
+
+
+@admin.register(TermsAndCondition)
+class TermsAndConditionAdmin(admin.ModelAdmin):
+    list_display = ("title", "is_active", "position", "updated_at")
+    list_editable = ("is_active", "position")
+    list_filter = ("is_active",)
+    search_fields = ("title", "content")

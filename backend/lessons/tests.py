@@ -323,6 +323,7 @@ class MusicClassAndHomeworkApiTests(TestCase):
             start_notes_gap=2,
         )
 
+        self.client.force_login(self.teacher)
         curriculum = self.client.get("/api/curriculum/")
         self.assertEqual(curriculum.status_code, 200)
         exercise = next(
@@ -983,3 +984,321 @@ class AccountApiTests(TestCase):
 
         self.assertEqual(User.objects.count(), seeded_user_count)
         self.assertTrue(User.objects.get(profile__email="teacher@example.com").check_password("teacher"))
+
+
+class StudentExerciseAccessAndProgressTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.admin = User.objects.create_user(
+            username="admin_perm@example.com",
+            email="admin_perm@example.com",
+            password="Password123!",
+        )
+        UserProfile.objects.create(
+            user=self.admin,
+            email="admin_perm@example.com",
+            role=UserProfile.Role.ADMIN,
+        )
+        self.teacher = User.objects.create_user(
+            username="teacher_perm@example.com",
+            email="teacher_perm@example.com",
+            password="Password123!",
+        )
+        UserProfile.objects.create(
+            user=self.teacher,
+            email="teacher_perm@example.com",
+            role=UserProfile.Role.TEACHER,
+        )
+        self.other_teacher = User.objects.create_user(
+            username="other_teacher@example.com",
+            email="other_teacher@example.com",
+            password="Password123!",
+        )
+        UserProfile.objects.create(
+            user=self.other_teacher,
+            email="other_teacher@example.com",
+            role=UserProfile.Role.TEACHER,
+        )
+        self.student = User.objects.create_user(
+            username="student_perm@example.com",
+            email="student_perm@example.com",
+            password="Password123!",
+        )
+        UserProfile.objects.create(
+            user=self.student,
+            email="student_perm@example.com",
+            role=UserProfile.Role.STUDENT,
+        )
+        self.session = Session.objects.create(name="Carnatic")
+        self.talam = Talam.objects.create(name="Adi Talam Test", beats=8)
+        self.exercise = Exercise.objects.create(
+            title="Sarali 1",
+            notes="S R G M P D N S+",
+            session=self.session,
+            talam=self.talam,
+        )
+        ExerciseSection.objects.create(
+            exercise=self.exercise,
+            title="Main",
+            notes="S R G M P D N S+",
+        )
+        music_class = MusicClass.objects.create(
+            name="Morning Batch",
+            teacher=self.teacher,
+            created_by=self.admin,
+        )
+        music_class.students.add(self.student)
+
+    def test_student_access_request_teacher_permissions_listens_and_100_percent_progress(self):
+        # 0. Unauthenticated user sees redacted exercise in /api/curriculum/
+        anon_curr = self.client.get("/api/curriculum/").json()
+        anon_ex = next(item for item in anon_curr["exercises"] if item["id"] == self.exercise.id)
+        self.assertFalse(anon_ex["hasAccess"])
+        self.assertEqual(anon_ex["notes"], "")
+        self.assertEqual(anon_ex["sections"], [])
+
+        # 1. Student without access sees redacted exercise in /api/curriculum/
+        self.client.force_login(self.student)
+        curr = self.client.get("/api/curriculum/").json()
+        ex_data = next(item for item in curr["exercises"] if item["id"] == self.exercise.id)
+        self.assertFalse(ex_data["hasAccess"])
+        self.assertEqual(ex_data["notes"], "")
+        self.assertEqual(ex_data["sections"], [])
+
+        # 2. Student requests access
+        req_resp = self.client.post(
+            "/api/student-exercises/request/",
+            data=json.dumps({"exerciseId": self.exercise.id}),
+            content_type="application/json",
+        )
+        self.assertEqual(req_resp.status_code, 201)
+        access_id = req_resp.json()["access"]["id"]
+
+        # 3. Unrelated teacher cannot approve access for another teacher's student
+        self.client.force_login(self.other_teacher)
+        denied = self.client.post(
+            "/api/student-exercises/grant/",
+            data=json.dumps({
+                "studentId": self.student.id,
+                "exerciseId": self.exercise.id,
+                "status": "approved",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        # 4. Direct teacher approves access
+        self.client.force_login(self.teacher)
+        approved = self.client.post(
+            "/api/student-exercises/grant/",
+            data=json.dumps({
+                "studentId": self.student.id,
+                "exerciseId": self.exercise.id,
+                "status": "approved",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json()["access"]["status"], "approved")
+
+        # 5. Student now sees full notes in /api/curriculum/ and can record listens & declarations
+        self.client.force_login(self.student)
+        curr_after = self.client.get("/api/curriculum/").json()
+        ex_after = next(item for item in curr_after["exercises"] if item["id"] == self.exercise.id)
+        self.assertTrue(ex_after["hasAccess"])
+        self.assertEqual(ex_after["notes"], "S R G M P D N S+")
+
+        listen_resp = self.client.post(
+            f"/api/student-exercises/{self.exercise.id}/part-listen/",
+            data=json.dumps({"partKeys": ["table-0", "table-1"]}),
+            content_type="application/json",
+        )
+        self.assertEqual(listen_resp.status_code, 200)
+        parts_by_key = {p["partKey"]: p for p in listen_resp.json()["access"]["parts"]}
+        self.assertEqual(parts_by_key["table-0"]["listenCount"], 1)
+        self.assertEqual(parts_by_key["table-1"]["listenCount"], 1)
+        self.assertEqual(parts_by_key["table-2"]["listenCount"], 0)
+
+        # Student updates part & full-exercise declarations
+        for key in ("table-0", "table-1", "table-2", "table-3"):
+            self.client.patch(
+                f"/api/student-exercises/{self.exercise.id}/declaration/",
+                data=json.dumps({
+                    "partKey": key,
+                    "understood": True,
+                    "memorised": True,
+                    "singWithTalam": True,
+                    "playInstrumentWithBeat": True,
+                    "recordedAndSent": True,
+                }),
+                content_type="application/json",
+            )
+        self.client.patch(
+            f"/api/student-exercises/{self.exercise.id}/declaration/",
+            data=json.dumps({"playAllSectionsWithTalam": True}),
+            content_type="application/json",
+        )
+
+        # 6. Teacher agrees on all answers -> 100% progress
+        self.client.force_login(self.teacher)
+        for key in ("table-0", "table-1", "table-2", "table-3"):
+            for field in (
+                "understood",
+                "memorised",
+                "singWithTalam",
+                "playInstrumentWithBeat",
+                "recordedAndSent",
+            ):
+                self.client.patch(
+                    f"/api/student-exercises/access/{access_id}/verify/",
+                    data=json.dumps({
+                        "partKey": key,
+                        "field": field,
+                        "status": "agreed",
+                    }),
+                    content_type="application/json",
+                )
+        final_resp = self.client.patch(
+            f"/api/student-exercises/access/{access_id}/verify/",
+            data=json.dumps({
+                "field": "playAllSectionsWithTalam",
+                "status": "agreed",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(final_resp.status_code, 200)
+        self.assertEqual(final_resp.json()["access"]["progressPercent"], 100)
+
+        # 7. Unrelated teacher cannot remove access; direct teacher can remove access
+        self.client.force_login(self.other_teacher)
+        denied_del = self.client.delete(f"/api/student-exercises/access/{access_id}/")
+        self.assertEqual(denied_del.status_code, 403)
+
+        self.client.force_login(self.teacher)
+        ok_del = self.client.delete(f"/api/student-exercises/access/{access_id}/")
+        self.assertEqual(ok_del.status_code, 200)
+        self.assertTrue(ok_del.json()["removed"])
+
+        self.client.force_login(self.student)
+        curr_revoked = self.client.get("/api/curriculum/").json()
+        ex_revoked = next(item for item in curr_revoked["exercises"] if item["id"] == self.exercise.id)
+        self.assertFalse(ex_revoked["hasAccess"])
+        self.assertEqual(ex_revoked["notes"], "")
+
+
+class TermsAndAccountExpiryTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import TermsAndCondition
+
+        User = get_user_model()
+        today = timezone.localdate()
+        self.future_date = today + timedelta(days=7)
+        self.past_date = today - timedelta(days=1)
+
+        self.term = TermsAndCondition.objects.create(
+            title="Respect practice guidelines",
+            content="Do not redistribute recordings.",
+            is_active=True,
+            position=1,
+        )
+        self.teacher = User.objects.create_user(
+            username="teacher_exp@example.com",
+            email="teacher_exp@example.com",
+            password="Password123!",
+        )
+        self.teacher_profile = UserProfile.objects.create(
+            user=self.teacher,
+            email="teacher_exp@example.com",
+            role=UserProfile.Role.TEACHER,
+            account_expiry_date=self.future_date,
+        )
+        self.student = User.objects.create_user(
+            username="student_exp@example.com",
+            email="student_exp@example.com",
+            password="Password123!",
+        )
+        self.student_profile = UserProfile.objects.create(
+            user=self.student,
+            email="student_exp@example.com",
+            role=UserProfile.Role.STUDENT,
+            account_expiry_date=self.future_date,
+        )
+
+    def test_terms_required_for_login_and_expiry_deactivates_teacher_and_student(self):
+        # 1. Terms list is returned
+        terms_resp = self.client.get("/api/auth/terms/")
+        self.assertEqual(terms_resp.status_code, 200)
+        self.assertEqual(len(terms_resp.json()["terms"]), 1)
+
+        # 2. Login rejected without accepting terms
+        no_terms = self.client.post(
+            "/api/auth/login/",
+            data=json.dumps({
+                "email": "student_exp@example.com",
+                "password": "Password123!",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(no_terms.status_code, 400)
+
+        # 3. Login succeeds with acceptedTerms=True
+        ok_login = self.client.post(
+            "/api/auth/login/",
+            data=json.dumps({
+                "email": "student_exp@example.com",
+                "password": "Password123!",
+                "acceptedTerms": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(ok_login.status_code, 200)
+
+        # 4. Expire student account while logged in -> auth_me logs out & blocks access
+        self.student_profile.account_expiry_date = self.past_date
+        self.student_profile.save()
+
+        me_resp = self.client.get("/api/auth/me/")
+        self.assertIsNone(me_resp.json()["user"])
+        self.assertTrue(me_resp.json()["accountExpired"])
+        self.student.refresh_from_db()
+        self.assertFalse(self.student.is_active)
+
+        # Subsequent login blocked until admin extends expiry & reactivates
+        blocked_login = self.client.post(
+            "/api/auth/login/",
+            data=json.dumps({
+                "email": "student_exp@example.com",
+                "password": "Password123!",
+                "acceptedTerms": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(blocked_login.status_code, 403)
+
+        # 5. Expire teacher account while logged in -> dashboard APIs blocked
+        self.client.force_login(self.teacher)
+        self.teacher_profile.account_expiry_date = self.past_date
+        self.teacher_profile.save()
+
+        classes_resp = self.client.get("/api/music-classes/")
+        self.assertEqual(classes_resp.status_code, 403)
+        self.teacher.refresh_from_db()
+        self.assertFalse(self.teacher.is_active)
+
+        # Admin extends expiry and activates teacher -> login works again
+        self.teacher_profile.account_expiry_date = self.future_date
+        self.teacher_profile.save()
+        self.teacher.is_active = True
+        self.teacher.save()
+        reactivated = self.client.post(
+            "/api/auth/login/",
+            data=json.dumps({
+                "email": "teacher_exp@example.com",
+                "password": "Password123!",
+                "acceptedTerms": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(reactivated.status_code, 200)

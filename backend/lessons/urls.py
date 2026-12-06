@@ -8,6 +8,7 @@ from .authentication import (
     auth_password_reset_request,
     auth_profile,
     auth_register,
+    auth_terms,
     csrf_token,
 )
 from .views import (
@@ -23,11 +24,41 @@ from .views import (
     practice_recording_listened,
     practice_recording_rating,
     practice_recordings,
+    grant_exercise_access,
+    record_exercise_part_listen,
+    request_exercise_access,
+    revoke_exercise_access,
+    student_exercises,
+    update_student_declaration,
+    verify_student_exercise,
 )
 
 urlpatterns = [
     path("curriculum/", curriculum, name="curriculum"),
     path("lessons/", lessons, name="lessons"),
+    path("student-exercises/", student_exercises, name="student-exercises"),
+    path("student-exercises/request/", request_exercise_access, name="request-exercise-access"),
+    path("student-exercises/grant/", grant_exercise_access, name="grant-exercise-access"),
+    path(
+        "student-exercises/access/<int:access_id>/",
+        revoke_exercise_access,
+        name="revoke-exercise-access",
+    ),
+    path(
+        "student-exercises/<int:exercise_id>/part-listen/",
+        record_exercise_part_listen,
+        name="record-exercise-part-listen",
+    ),
+    path(
+        "student-exercises/<int:exercise_id>/declaration/",
+        update_student_declaration,
+        name="update-student-declaration",
+    ),
+    path(
+        "student-exercises/access/<int:access_id>/verify/",
+        verify_student_exercise,
+        name="verify-student-exercise",
+    ),
     path("music-classes/", music_classes, name="music-classes"),
     path("homeworks/", class_homeworks, name="class-homeworks"),
     path(
@@ -37,6 +68,7 @@ urlpatterns = [
     ),
     path("auth/csrf/", csrf_token, name="auth-csrf"),
     path("auth/me/", auth_me, name="auth-me"),
+    path("auth/terms/", auth_terms, name="auth-terms"),
     path("auth/register/", auth_register, name="auth-register"),
     path("auth/login/", auth_login, name="auth-login"),
     path("auth/logout/", auth_logout, name="auth-logout"),

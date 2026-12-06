@@ -60,7 +60,7 @@ export function AuthProvider({ children }) {
       .then((data) => {
         if (active) {
           setUser(data.user);
-          setAuthError("");
+          setAuthError(data.error || "");
         }
       })
       .catch((error) => {

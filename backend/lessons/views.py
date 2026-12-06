@@ -2,7 +2,8 @@ import json
 from datetime import date
 from uuid import UUID
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, logout
+from .authentication import _inactive_account_message, enforce_account_active
 from django.db import transaction
 from django.db.models import Count, F, Sum
 from django.http import FileResponse, JsonResponse
@@ -19,6 +20,8 @@ from .models import (
     PracticeRecording,
     Ragam,
     Session,
+    StudentExerciseAccess,
+    StudentExercisePartProgress,
     Talam,
     TeacherRecordingComment,
     UserProfile,
@@ -98,6 +101,15 @@ def homework_summary(homework, user):
         "title": homework.title,
         "description": homework.description,
         "dueDate": homework.due_date.isoformat() if homework.due_date else None,
+        "exerciseId": homework.exercise_id,
+        "exerciseTitle": homework.exercise.title if homework.exercise else "",
+        "sessionName": (
+            homework.exercise.session.name
+            if homework.exercise and homework.exercise.session
+            else ""
+        ),
+        "partKey": homework.part_key,
+        "partLabel": homework.part_label,
         "createdAt": homework.created_at.isoformat(),
     }
     if user_role(user) == UserProfile.Role.TEACHER:
@@ -157,9 +169,99 @@ def lessons(request):
     return JsonResponse({"lessons": created}, status=201)
 
 
+def redacted_exercise_dict(exercise, access_status="none"):
+    return {
+        "id": exercise.id,
+        "title": exercise.title,
+        "description": exercise.description,
+        "notes": "",
+        "lyrics": "",
+        "sessionId": exercise.session_id,
+        "talamId": exercise.talam_id,
+        "talamBeats": exercise.talam.beats,
+        "talamName": exercise.talam.name,
+        "melakartaId": exercise.melakarta_id or (exercise.ragam.melakarta_id if exercise.ragam else None),
+        "melakartaName": exercise.melakarta.name if exercise.melakarta else (
+            exercise.ragam.melakarta.name if exercise.ragam else ""
+        ),
+        "melakartaNumber": (
+            exercise.melakarta.number if exercise.melakarta
+            else exercise.ragam.melakarta.number if exercise.ragam
+            else None
+        ),
+        "ragamId": exercise.ragam_id,
+        "ragamName": exercise.ragam.name if exercise.ragam else "",
+        "ragamArohanam": "",
+        "ragamAvarohanam": "",
+        "ragamDescription": "",
+        "swaraIntervals": None,
+        "sections": [],
+        "playbackSequence": [],
+        "noteDurationFixed": exercise.note_duration_fixed,
+        "repeatToCompleteTalam": exercise.repeat_to_complete_talam,
+        "completeTalamWithEmptyNotes": exercise.complete_talam_with_empty_notes,
+        "allowRagamChange": (
+            exercise.session.allow_ragam_change or (
+                exercise.session.parent.allow_ragam_change if exercise.session.parent else False
+            )
+        ) if exercise.session else False,
+        "hasAccess": False,
+        "accessStatus": access_status,
+    }
+
+
 def curriculum(request):
     if request.method != "GET":
         return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    is_authenticated = request.user.is_authenticated
+    if is_authenticated:
+        active, _ = enforce_account_active(request.user)
+        if not active:
+            logout(request)
+            is_authenticated = False
+    is_student = (
+        is_authenticated
+        and user_role(request.user) == UserProfile.Role.STUDENT
+    )
+    access_by_exercise_id = {}
+    if is_student:
+        access_by_exercise_id = {
+            item.exercise_id: item.status
+            for item in StudentExerciseAccess.objects.filter(student=request.user)
+        }
+
+    exercise_qs = Exercise.objects.select_related(
+        "talam",
+        "session",
+        "session__parent",
+        "melakarta",
+        "ragam__melakarta",
+    ).prefetch_related(
+        "sections",
+        "sections__ragam__melakarta",
+        "playback_sequence",
+        "playback_parts",
+    )
+
+    exercises_payload = []
+    for exercise in exercise_qs:
+        if not is_authenticated:
+            exercises_payload.append(redacted_exercise_dict(exercise, "none"))
+        elif is_student:
+            status = access_by_exercise_id.get(exercise.id, "none")
+            if status == StudentExerciseAccess.Status.APPROVED:
+                data = exercise.as_dict()
+                data["hasAccess"] = True
+                data["accessStatus"] = status
+                exercises_payload.append(data)
+            else:
+                exercises_payload.append(redacted_exercise_dict(exercise, status))
+        else:
+            data = exercise.as_dict()
+            data["hasAccess"] = True
+            data["accessStatus"] = StudentExerciseAccess.Status.APPROVED
+            exercises_payload.append(data)
 
     return JsonResponse(
         {
@@ -167,20 +269,7 @@ def curriculum(request):
             "talams": [talam.as_dict() for talam in Talam.objects.all()],
             "melakartas": [melakarta.as_dict() for melakarta in Melakarta.objects.all()],
             "ragams": [ragam.as_dict() for ragam in Ragam.objects.select_related("melakarta")],
-            "exercises": [
-                exercise.as_dict()
-                for exercise in Exercise.objects.select_related(
-                    "talam",
-                    "session",
-                    "melakarta",
-                    "ragam__melakarta",
-                ).prefetch_related(
-                    "sections",
-                    "sections__ragam__melakarta",
-                    "playback_sequence",
-                    "playback_parts",
-                )
-            ],
+            "exercises": exercises_payload,
         }
     )
 
@@ -567,9 +656,22 @@ def practice_recording_comments(request, recording_id, comment_id=None):
     return JsonResponse({"comment": recording_comment_data(comment, request.user)}, status=201)
 
 
+def _ensure_active_authenticated(request):
+    if not request.user.is_authenticated:
+        return None
+    active, expired = enforce_account_active(request.user)
+    if not active:
+        logout(request)
+        return JsonResponse({"error": _inactive_account_message(expired)}, status=403)
+    return None
+
+
 def music_classes(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Sign in to access music classes."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
 
     role = user_role(request.user)
     if request.method == "GET":
@@ -652,16 +754,27 @@ def music_classes(request):
 def class_homeworks(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Sign in to access homework."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
     role = user_role(request.user)
     if request.method == "GET":
         if role == UserProfile.Role.TEACHER:
             homeworks = ClassHomework.objects.filter(
                 music_class__teacher=request.user,
-            ).select_related("music_class").prefetch_related("completions__student")
+            ).select_related(
+                "music_class",
+                "exercise",
+                "exercise__session",
+            ).prefetch_related("completions__student")
         elif role == UserProfile.Role.STUDENT:
             homeworks = ClassHomework.objects.filter(
                 music_class__students=request.user,
-            ).select_related("music_class").distinct()
+            ).select_related(
+                "music_class",
+                "exercise",
+                "exercise__session",
+            ).distinct()
         else:
             return JsonResponse({"error": "This account cannot access homework."}, status=403)
         return JsonResponse({
@@ -681,11 +794,28 @@ def class_homeworks(request):
         description = str(payload.get("description", "")).strip()
         due_date_value = payload.get("dueDate") or ""
         due_date = date.fromisoformat(due_date_value) if due_date_value else None
+        raw_exercise_id = payload.get("exerciseId")
+        part_key = str(payload.get("partKey") or "").strip()
         if not title or len(title) > 120:
             raise ValueError("Enter a homework title of 1 to 120 characters.")
         if len(description) > 5000:
             raise ValueError("Homework details must be 5,000 characters or fewer.")
-    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        exercise = None
+        part_label = ""
+        if raw_exercise_id not in (None, ""):
+            exercise = Exercise.objects.select_related("session").prefetch_related(
+                "sections",
+                "playback_sequence",
+                "playback_parts",
+            ).get(id=int(raw_exercise_id))
+            if part_key:
+                valid_parts = {item["partKey"]: item["partLabel"] for item in get_exercise_parts(exercise)}
+                if part_key not in valid_parts:
+                    raise ValueError("Choose a valid playback part for the selected exercise.")
+                part_label = valid_parts[part_key]
+        elif part_key:
+            raise ValueError("Select an exercise before choosing a playback part.")
+    except (json.JSONDecodeError, TypeError, ValueError, Exercise.DoesNotExist) as error:
         return JsonResponse({"error": str(error) or "Invalid homework details."}, status=400)
 
     try:
@@ -697,6 +827,9 @@ def class_homeworks(request):
         title=title,
         description=description,
         due_date=due_date,
+        exercise=exercise,
+        part_key=part_key,
+        part_label=part_label,
         created_by=request.user,
     )
     return JsonResponse({"homework": homework_summary(homework, request.user)}, status=201)
@@ -705,6 +838,9 @@ def class_homeworks(request):
 def complete_homework(request, homework_id):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Sign in to update homework."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
     if request.method != "PATCH":
         return JsonResponse({"error": "Method not allowed."}, status=405)
     if user_role(request.user) != UserProfile.Role.STUDENT:
@@ -739,3 +875,465 @@ def complete_homework(request, homework_id):
     completion.completed_at = timezone.now() if completed else None
     completion.save()
     return JsonResponse({"homework": homework_summary(homework, request.user)})
+
+
+PART_DECLARATION_FIELDS = (
+    ("understood", "understood_status"),
+    ("memorised", "memorised_status"),
+    ("singWithTalam", "sing_with_talam", "sing_with_talam_status"),
+    ("playInstrumentWithBeat", "play_instrument_with_beat", "play_instrument_with_beat_status"),
+    ("recordedAndSent", "recorded_and_sent", "recorded_and_sent_status"),
+)
+
+PART_FIELD_MAP = {
+    "understood": ("understood", "understood_status"),
+    "memorised": ("memorised", "memorised_status"),
+    "singWithTalam": ("sing_with_talam", "sing_with_talam_status"),
+    "playInstrumentWithBeat": ("play_instrument_with_beat", "play_instrument_with_beat_status"),
+    "recordedAndSent": ("recorded_and_sent", "recorded_and_sent_status"),
+}
+
+
+def get_exercise_parts(exercise):
+    parts = []
+    seen = set()
+    playback_parts = list(exercise.playback_parts.all())
+    if playback_parts:
+        for part in playback_parts:
+            key = f"part-step-{part.step_number}"
+            if key in seen:
+                continue
+            seen.add(key)
+            unit = "note/beat" if part.notes_per_beat == 1 else "notes/beat"
+            name = part.name.strip() or f"Part {part.step_number}"
+            parts.append({"partKey": key, "partLabel": f"{name} ? {part.notes_per_beat} {unit}"})
+        return parts
+
+    playback_steps = list(exercise.playback_sequence.all())
+    if playback_steps:
+        for idx, step in enumerate(playback_steps, start=1):
+            key = str(step.id)
+            if key in seen:
+                continue
+            seen.add(key)
+            unit = "note/beat" if step.notes_per_beat == 1 else "notes/beat"
+            parts.append({"partKey": key, "partLabel": f"Part {idx} ? {step.notes_per_beat} {unit}"})
+        return parts
+
+    sections = list(exercise.sections.all())
+    has_talam_section = any(not section.no_talam for section in sections) or not sections
+    for section in sections:
+        if section.no_talam:
+            key = f"section-{section.id}-no-talam"
+            if key not in seen:
+                seen.add(key)
+                parts.append({"partKey": key, "partLabel": f"{section.title} (No Talam)"})
+    if has_talam_section:
+        for idx in range(4):
+            notes_per_beat = idx + 1
+            unit = "note/beat" if notes_per_beat == 1 else "notes/beat"
+            key = f"table-{idx}"
+            if key not in seen:
+                seen.add(key)
+                parts.append({"partKey": key, "partLabel": f"{notes_per_beat} {unit}"})
+    return parts
+
+
+def student_exercise_summary(access):
+    parts_meta = get_exercise_parts(access.exercise)
+    progress_by_key = {item.part_key: item for item in access.part_progresses.all()}
+
+    parts_payload = []
+    agreed_count = 0
+    total_count = 1  # full-exercise question
+    if access.play_all_sections_with_talam_status == StudentExerciseAccess.VerificationStatus.AGREED:
+        agreed_count += 1
+
+    for meta in parts_meta:
+        key = meta["partKey"]
+        prog = progress_by_key.get(key)
+        total_count += 5
+        if prog:
+            for _, status_attr in PART_FIELD_MAP.values():
+                if getattr(prog, status_attr) == StudentExerciseAccess.VerificationStatus.AGREED:
+                    agreed_count += 1
+        parts_payload.append({
+            "partKey": key,
+            "partLabel": meta["partLabel"],
+            "listenCount": prog.listen_count if prog else 0,
+            "understood": prog.understood if prog else False,
+            "understoodStatus": prog.understood_status if prog else StudentExerciseAccess.VerificationStatus.PENDING,
+            "memorised": prog.memorised if prog else False,
+            "memorisedStatus": prog.memorised_status if prog else StudentExerciseAccess.VerificationStatus.PENDING,
+            "singWithTalam": prog.sing_with_talam if prog else False,
+            "singWithTalamStatus": prog.sing_with_talam_status if prog else StudentExerciseAccess.VerificationStatus.PENDING,
+            "playInstrumentWithBeat": prog.play_instrument_with_beat if prog else False,
+            "playInstrumentWithBeatStatus": prog.play_instrument_with_beat_status if prog else StudentExerciseAccess.VerificationStatus.PENDING,
+            "recordedAndSent": prog.recorded_and_sent if prog else False,
+            "recordedAndSentStatus": prog.recorded_and_sent_status if prog else StudentExerciseAccess.VerificationStatus.PENDING,
+        })
+
+    progress_percent = round((agreed_count / total_count) * 100) if total_count > 0 else 0
+    return {
+        "id": access.id,
+        "student": user_summary(access.student),
+        "exerciseId": access.exercise_id,
+        "exerciseTitle": access.exercise.title,
+        "sessionId": access.exercise.session_id,
+        "sessionName": access.exercise.session.name if access.exercise.session else "",
+        "status": access.status,
+        "requestedAt": access.requested_at.isoformat(),
+        "reviewedAt": access.reviewed_at.isoformat() if access.reviewed_at else None,
+        "playAllSectionsWithTalam": access.play_all_sections_with_talam,
+        "playAllSectionsWithTalamStatus": access.play_all_sections_with_talam_status,
+        "parts": parts_payload,
+        "agreedCount": agreed_count,
+        "totalCount": total_count,
+        "progressPercent": progress_percent,
+    }
+
+
+def can_manage_student(actor, student_user):
+    role = user_role(actor)
+    if role == UserProfile.Role.ADMIN:
+        return True
+    if role == UserProfile.Role.TEACHER:
+        return MusicClass.objects.filter(teacher=actor, students=student_user).exists()
+    return False
+
+
+def student_exercises(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to view student exercises."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "GET":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    role = user_role(request.user)
+    base_qs = StudentExerciseAccess.objects.select_related(
+        "student",
+        "student__profile",
+        "exercise",
+        "exercise__session",
+    ).prefetch_related(
+        "part_progresses",
+        "exercise__sections",
+        "exercise__playback_sequence",
+        "exercise__playback_parts",
+    )
+
+    if role == UserProfile.Role.STUDENT:
+        accesses = base_qs.filter(student=request.user)
+        return JsonResponse({
+            "accesses": [student_exercise_summary(item) for item in accesses],
+            "students": [],
+        })
+
+    if role == UserProfile.Role.TEACHER:
+        students = list(
+            get_user_model().objects.filter(
+                music_classes__teacher=request.user,
+                profile__role=UserProfile.Role.STUDENT,
+            ).select_related("profile").distinct()
+        )
+        accesses = base_qs.filter(student__in=students)
+    elif role == UserProfile.Role.ADMIN:
+        students = list(
+            get_user_model().objects.filter(
+                profile__role=UserProfile.Role.STUDENT,
+            ).select_related("profile")
+        )
+        accesses = base_qs.all()
+    else:
+        return JsonResponse({"error": "Unsupported user role."}, status=403)
+
+    return JsonResponse({
+        "accesses": [student_exercise_summary(item) for item in accesses],
+        "students": [user_summary(student) for student in students],
+    })
+
+
+def request_exercise_access(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to request exercise access."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    if user_role(request.user) != UserProfile.Role.STUDENT:
+        return JsonResponse({"error": "Only students can request exercise access."}, status=403)
+
+    try:
+        payload = json.loads(request.body)
+        exercise_id = int(payload.get("exerciseId", ""))
+        exercise = Exercise.objects.select_related("session").get(id=exercise_id)
+    except (json.JSONDecodeError, TypeError, ValueError, Exercise.DoesNotExist):
+        return JsonResponse({"error": "Choose a valid exercise."}, status=400)
+
+    access, created = StudentExerciseAccess.objects.get_or_create(
+        student=request.user,
+        exercise=exercise,
+        defaults={"status": StudentExerciseAccess.Status.PENDING},
+    )
+    if not created and access.status == StudentExerciseAccess.Status.REJECTED:
+        access.status = StudentExerciseAccess.Status.PENDING
+        access.reviewed_by = None
+        access.reviewed_at = None
+        access.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+
+    return JsonResponse({"access": student_exercise_summary(access)}, status=201 if created else 200)
+
+
+def grant_exercise_access(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to manage exercise access."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    role = user_role(request.user)
+    if role not in {UserProfile.Role.ADMIN, UserProfile.Role.TEACHER}:
+        return JsonResponse({"error": "Only teachers and admins can grant exercise access."}, status=403)
+
+    try:
+        payload = json.loads(request.body)
+        student_id = int(payload.get("studentId", ""))
+        exercise_id = int(payload.get("exerciseId", ""))
+        new_status = str(payload.get("status", StudentExerciseAccess.Status.APPROVED)).strip().lower()
+        if new_status not in {
+            StudentExerciseAccess.Status.APPROVED,
+            StudentExerciseAccess.Status.REJECTED,
+        }:
+            raise ValueError("Invalid access status.")
+        student = get_user_model().objects.select_related("profile").get(
+            id=student_id,
+            profile__role=UserProfile.Role.STUDENT,
+        )
+        exercise = Exercise.objects.select_related("session").get(id=exercise_id)
+    except (json.JSONDecodeError, TypeError, ValueError, get_user_model().DoesNotExist, Exercise.DoesNotExist) as error:
+        return JsonResponse({"error": str(error) or "Invalid student or exercise."}, status=400)
+
+    if not can_manage_student(request.user, student):
+        return JsonResponse(
+            {"error": "Teachers can only manage exercise access for their own students."},
+            status=403,
+        )
+
+    access, _ = StudentExerciseAccess.objects.get_or_create(
+        student=student,
+        exercise=exercise,
+        defaults={"status": new_status},
+    )
+    access.status = new_status
+    access.reviewed_by = request.user
+    access.reviewed_at = timezone.now()
+    access.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+
+    return JsonResponse({"access": student_exercise_summary(access)})
+
+
+def record_exercise_part_listen(request, exercise_id):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to record listening progress."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    if user_role(request.user) != UserProfile.Role.STUDENT:
+        return JsonResponse({"error": "Only students record exercise part listens."}, status=403)
+
+    access = StudentExerciseAccess.objects.select_related("exercise").filter(
+        student=request.user,
+        exercise_id=exercise_id,
+        status=StudentExerciseAccess.Status.APPROVED,
+    ).first()
+    if not access:
+        return JsonResponse({"error": "You do not have access to this exercise."}, status=403)
+
+    try:
+        payload = json.loads(request.body)
+        part_keys = payload.get("partKeys")
+        if not isinstance(part_keys, list) or not part_keys:
+            raise ValueError("partKeys must be a non-empty list.")
+    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        return JsonResponse({"error": str(error) or "Invalid part keys."}, status=400)
+
+    valid_parts = {item["partKey"]: item["partLabel"] for item in get_exercise_parts(access.exercise)}
+    unique_keys = []
+    for raw_key in part_keys:
+        key = str(raw_key).strip()
+        if key in valid_parts and key not in unique_keys:
+            unique_keys.append(key)
+
+    if not unique_keys:
+        return JsonResponse({"error": "No valid playback parts were specified."}, status=400)
+
+    with transaction.atomic():
+        for key in unique_keys:
+            prog, _ = StudentExercisePartProgress.objects.get_or_create(
+                access=access,
+                part_key=key,
+                defaults={"part_label": valid_parts[key]},
+            )
+            prog.part_label = valid_parts[key]
+            prog.listen_count = F("listen_count") + 1
+            prog.save(update_fields=["part_label", "listen_count", "updated_at"])
+
+    access.refresh_from_db()
+    return JsonResponse({"access": student_exercise_summary(access)})
+
+
+def update_student_declaration(request, exercise_id):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to update declarations."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "PATCH":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    if user_role(request.user) != UserProfile.Role.STUDENT:
+        return JsonResponse({"error": "Only students can update self-declarations."}, status=403)
+
+    access = StudentExerciseAccess.objects.select_related("exercise").filter(
+        student=request.user,
+        exercise_id=exercise_id,
+        status=StudentExerciseAccess.Status.APPROVED,
+    ).first()
+    if not access:
+        return JsonResponse({"error": "You do not have access to this exercise."}, status=403)
+
+    try:
+        payload = json.loads(request.body)
+        if not isinstance(payload, dict):
+            raise ValueError("Request body must be a JSON object.")
+    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        return JsonResponse({"error": str(error) or "Invalid payload."}, status=400)
+
+    if "playAllSectionsWithTalam" in payload:
+        val = payload.get("playAllSectionsWithTalam")
+        if not isinstance(val, bool):
+            return JsonResponse({"error": "playAllSectionsWithTalam must be boolean."}, status=400)
+        access.play_all_sections_with_talam = val
+        if not val:
+            access.play_all_sections_with_talam_status = StudentExerciseAccess.VerificationStatus.PENDING
+        access.save(update_fields=[
+            "play_all_sections_with_talam",
+            "play_all_sections_with_talam_status",
+            "updated_at",
+        ])
+
+    part_key = payload.get("partKey")
+    if part_key is not None:
+        key = str(part_key).strip()
+        valid_parts = {item["partKey"]: item["partLabel"] for item in get_exercise_parts(access.exercise)}
+        if key not in valid_parts:
+            return JsonResponse({"error": "Invalid playback part."}, status=400)
+        prog, _ = StudentExercisePartProgress.objects.get_or_create(
+            access=access,
+            part_key=key,
+            defaults={"part_label": valid_parts[key]},
+        )
+        updated_fields = ["part_label", "updated_at"]
+        prog.part_label = valid_parts[key]
+        for json_key, (bool_attr, status_attr) in PART_FIELD_MAP.items():
+            if json_key in payload:
+                val = payload[json_key]
+                if not isinstance(val, bool):
+                    return JsonResponse({"error": f"{json_key} must be boolean."}, status=400)
+                setattr(prog, bool_attr, val)
+                updated_fields.append(bool_attr)
+                if not val:
+                    setattr(prog, status_attr, StudentExerciseAccess.VerificationStatus.PENDING)
+                    updated_fields.append(status_attr)
+        prog.save(update_fields=list(dict.fromkeys(updated_fields)))
+
+    access.refresh_from_db()
+    return JsonResponse({"access": student_exercise_summary(access)})
+
+
+def verify_student_exercise(request, access_id):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to verify student progress."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "PATCH":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    role = user_role(request.user)
+    if role not in {UserProfile.Role.ADMIN, UserProfile.Role.TEACHER}:
+        return JsonResponse({"error": "Only teachers and admins can verify student answers."}, status=403)
+
+    access = StudentExerciseAccess.objects.select_related("student", "exercise").filter(id=access_id).first()
+    if not access:
+        return JsonResponse({"error": "Student exercise record not found."}, status=404)
+    if not can_manage_student(request.user, access.student):
+        return JsonResponse({"error": "Teachers can only verify their own students."}, status=403)
+
+    try:
+        payload = json.loads(request.body)
+        field = str(payload.get("field", "")).strip()
+        status_val = str(payload.get("status", "")).strip()
+        if status_val not in {
+            StudentExerciseAccess.VerificationStatus.PENDING,
+            StudentExerciseAccess.VerificationStatus.AGREED,
+            StudentExerciseAccess.VerificationStatus.MORE_PRACTICE,
+        }:
+            raise ValueError("Invalid verification status.")
+    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        return JsonResponse({"error": str(error) or "Invalid verification payload."}, status=400)
+
+    if field == "playAllSectionsWithTalam":
+        access.play_all_sections_with_talam_status = status_val
+        access.save(update_fields=["play_all_sections_with_talam_status", "updated_at"])
+    elif field in PART_FIELD_MAP:
+        part_key = str(payload.get("partKey", "")).strip()
+        valid_parts = {item["partKey"]: item["partLabel"] for item in get_exercise_parts(access.exercise)}
+        if part_key not in valid_parts:
+            return JsonResponse({"error": "Invalid playback part."}, status=400)
+        prog, _ = StudentExercisePartProgress.objects.get_or_create(
+            access=access,
+            part_key=part_key,
+            defaults={"part_label": valid_parts[part_key]},
+        )
+        _, status_attr = PART_FIELD_MAP[field]
+        prog.part_label = valid_parts[part_key]
+        setattr(prog, status_attr, status_val)
+        prog.save(update_fields=["part_label", status_attr, "updated_at"])
+    else:
+        return JsonResponse({"error": "Invalid verification field."}, status=400)
+
+    access.refresh_from_db()
+    return JsonResponse({"access": student_exercise_summary(access)})
+
+
+def revoke_exercise_access(request, access_id):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to manage exercise access."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return inactive_resp
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    role = user_role(request.user)
+    if role not in {UserProfile.Role.ADMIN, UserProfile.Role.TEACHER}:
+        return JsonResponse({"error": "Only teachers and admins can remove exercise access."}, status=403)
+
+    access = StudentExerciseAccess.objects.select_related("student", "exercise").filter(id=access_id).first()
+    if not access:
+        return JsonResponse({"error": "Student exercise access record not found."}, status=404)
+    if not can_manage_student(request.user, access.student):
+        return JsonResponse(
+            {"error": "Teachers can only remove exercise access for their own students."},
+            status=403,
+        )
+
+    access.delete()
+    return JsonResponse({"removed": True, "accessId": access_id})

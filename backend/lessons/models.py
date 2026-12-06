@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Lower
 from django.conf import settings
+from django.utils import timezone
 from django.db.models import Q
 
 
@@ -497,6 +498,16 @@ class UserProfile(models.Model):
         blank=True,
         default="",
     )
+    account_expiry_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Account becomes inactive on or after this date (applies to students and teachers).",
+    )
+
+    def is_expired(self, today=None):
+        if self.role == self.Role.ADMIN or not self.account_expiry_date:
+            return False
+        return (today or timezone.localdate()) >= self.account_expiry_date
 
     class Meta:
         constraints = [
@@ -554,6 +565,15 @@ class ClassHomework(models.Model):
     title = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
     due_date = models.DateField(null=True, blank=True)
+    exercise = models.ForeignKey(
+        Exercise,
+        related_name="class_homeworks",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    part_key = models.CharField(max_length=64, blank=True, default="")
+    part_label = models.CharField(max_length=180, blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         related_name="created_class_homeworks",
@@ -591,3 +611,137 @@ class HomeworkCompletion(models.Model):
                 name="lessons_homework_student_unique",
             ),
         ]
+
+
+class StudentExerciseAccess(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    class VerificationStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        AGREED = "agreed", "Agreed"
+        MORE_PRACTICE = "more_practice", "More practice required"
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="exercise_accesses",
+        on_delete=models.CASCADE,
+    )
+    exercise = models.ForeignKey(
+        Exercise,
+        related_name="student_accesses",
+        on_delete=models.CASCADE,
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="reviewed_exercise_accesses",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    play_all_sections_with_talam = models.BooleanField(default=False)
+    play_all_sections_with_talam_status = models.CharField(
+        max_length=16,
+        choices=VerificationStatus.choices,
+        default=VerificationStatus.PENDING,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["exercise__position", "exercise__id", "student__id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "exercise"],
+                name="lessons_student_exercise_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.student_id} ? {self.exercise_id} ({self.status})"
+
+
+class StudentExercisePartProgress(models.Model):
+    access = models.ForeignKey(
+        StudentExerciseAccess,
+        related_name="part_progresses",
+        on_delete=models.CASCADE,
+    )
+    part_key = models.CharField(max_length=64)
+    part_label = models.CharField(max_length=180, blank=True, default="")
+    listen_count = models.PositiveIntegerField(default=0)
+    understood = models.BooleanField(default=False)
+    understood_status = models.CharField(
+        max_length=16,
+        choices=StudentExerciseAccess.VerificationStatus.choices,
+        default=StudentExerciseAccess.VerificationStatus.PENDING,
+    )
+    memorised = models.BooleanField(default=False)
+    memorised_status = models.CharField(
+        max_length=16,
+        choices=StudentExerciseAccess.VerificationStatus.choices,
+        default=StudentExerciseAccess.VerificationStatus.PENDING,
+    )
+    sing_with_talam = models.BooleanField(default=False)
+    sing_with_talam_status = models.CharField(
+        max_length=16,
+        choices=StudentExerciseAccess.VerificationStatus.choices,
+        default=StudentExerciseAccess.VerificationStatus.PENDING,
+    )
+    play_instrument_with_beat = models.BooleanField(default=False)
+    play_instrument_with_beat_status = models.CharField(
+        max_length=16,
+        choices=StudentExerciseAccess.VerificationStatus.choices,
+        default=StudentExerciseAccess.VerificationStatus.PENDING,
+    )
+    recorded_and_sent = models.BooleanField(default=False)
+    recorded_and_sent_status = models.CharField(
+        max_length=16,
+        choices=StudentExerciseAccess.VerificationStatus.choices,
+        default=StudentExerciseAccess.VerificationStatus.PENDING,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["access", "part_key"],
+                name="lessons_student_exercise_part_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.access_id} ? {self.part_key}"
+
+
+class TermsAndCondition(models.Model):
+    title = models.CharField(max_length=200)
+    content = models.TextField(blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        verbose_name = "Terms and condition"
+        verbose_name_plural = "Terms and conditions"
+
+    def __str__(self):
+        return self.title
+
+    def as_dict(self):
+        return {
+            "id": self.id,
+            "title": self.title,
+            "content": self.content,
+        }

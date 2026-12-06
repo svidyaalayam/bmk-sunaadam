@@ -223,19 +223,19 @@ class Command(BaseCommand):
         )
 
         for lesson in DEFAULT_LESSONS:
-            exercise, _ = Exercise.objects.update_or_create(
-                title=lesson["title"],
-                session=saraliswarams,
-                defaults={
-                    "description": lesson["description"],
-                    "notes": lesson["notes"].upper(),
-                    "talam": adi_talam,
-                    "melakarta": default_melakarta,
-                    "ragam": default_ragam,
-                    "repeat_to_complete_talam": lesson.get("repeat_to_complete_talam", True),
-                    "position": lesson["position"],
-                },
-            )
+            exercise = Exercise.objects.filter(title=lesson["title"]).first()
+            if not exercise:
+                exercise = Exercise.objects.create(
+                    title=lesson["title"],
+                    session=saraliswarams,
+                    description=lesson["description"],
+                    notes=lesson["notes"].upper(),
+                    talam=adi_talam,
+                    melakarta=default_melakarta,
+                    ragam=default_ragam,
+                    repeat_to_complete_talam=lesson.get("repeat_to_complete_talam", True),
+                    position=lesson["position"],
+                )
             if not ExerciseSection.objects.filter(exercise=exercise).exists():
                 ExerciseSection.objects.create(
                     exercise=exercise,
@@ -243,18 +243,18 @@ class Command(BaseCommand):
                     notes=lesson["notes"].upper(),
                     position=0,
                 )
-        geetham, _ = Exercise.objects.get_or_create(
-            title=GEETHAM["title"],
-            session=geethams,
-            defaults={
-                "notes": GEETHAM["notes"],
-                "lyrics": GEETHAM["lyrics"],
-                "talam": rupaka_talam,
-                "melakarta": default_melakarta,
-                "ragam": default_ragam,
-                "position": 0,
-            },
-        )
+        geetham = Exercise.objects.filter(title=GEETHAM["title"]).first()
+        if not geetham:
+            geetham = Exercise.objects.create(
+                title=GEETHAM["title"],
+                session=geethams,
+                notes=GEETHAM["notes"],
+                lyrics=GEETHAM["lyrics"],
+                talam=rupaka_talam,
+                melakarta=default_melakarta,
+                ragam=default_ragam,
+                position=0,
+            )
         if not ExerciseSection.objects.filter(exercise=geetham).exists():
             ExerciseSection.objects.create(
                 exercise=geetham,
