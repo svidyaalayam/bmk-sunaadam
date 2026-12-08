@@ -3664,7 +3664,7 @@ export default function CarnaticPage() {
                 : microphoneRecording
                   ? microphoneSignalDetected
                     ? "Recording is in progress. Press Stop recording to finish."
-                    : "Recording is active, but no microphone sound is detected. Check the selected input and microphone volume."
+                    : "Recording is active, but no microphone sound has been detected yet. If this continues, check the selected input and microphone volume."
                   : exportingVideo
                     ? "Wait for the video export to finish before recording."
                     : playbackState !== "stopped"
@@ -3818,7 +3818,7 @@ export default function CarnaticPage() {
                   {microphoneRecording
                     ? microphoneSignalDetected
                       ? "Recording is in progress. Press Stop recording to finish."
-                      : "Recording is active, but no microphone sound is detected. Check the selected input and microphone volume."
+                      : "Recording is active, but no microphone sound has been detected yet. If this continues, check the selected input and microphone volume."
                     : microphoneStarting
                       ? "Allow microphone access if your browser prompts you. Recording starts after the count-in."
                       : recordingBlob
