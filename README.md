@@ -98,9 +98,41 @@ The PostgreSQL data is kept in the `postgres_data` Docker volume.
 After recording an exercise, select **Save recording** to store its audio and
 exercise snapshot (BPM, shruthi, excluded parts, Talam, and playback schedule).
 Saved recordings appear under the selected exercise and can be reopened for
-synchronized playback. The backend stores metadata in PostgreSQL and audio in
-the Docker `practice_recordings` named volume mounted at `/app/media`; back up
-both that volume and `postgres_data`.
+synchronized playback. The backend stores metadata in PostgreSQL. Audio uses
+the Docker `practice_recordings` named volume by default; it can optionally use
+Azure Blob Storage instead.
+
+### Store recordings in Azure Blob Storage
+
+1. Create an Azure Storage account and a private Blob container (for example,
+   `sunaadam-media`). Do not enable public container access; playback is served
+   through the existing authenticated recording API.
+2. Set these values in `.env`:
+
+   ```dotenv
+   MEDIA_STORAGE_BACKEND=azure
+   AZURE_ACCOUNT_NAME=your-storage-account
+   AZURE_ACCOUNT_KEY=your-storage-account-key
+   AZURE_CONTAINER=sunaadam-media
+   ```
+
+   Keep `.env` out of source control. For a hosted deployment, store the
+   account key in the platform's secret configuration.
+3. Rebuild and start the backend, then copy recordings already in the Docker
+   volume:
+
+   ```powershell
+   docker compose up -d --build backend
+   docker compose exec backend python manage.py migrate_recordings_to_azure
+   ```
+
+   The copy command is safe to rerun: it skips blobs already present and leaves
+   the original Docker-volume files untouched. Keep the volume until you have
+   verified recordings play correctly from Blob Storage.
+
+New uploads will go to Azure after the backend starts with
+`MEDIA_STORAGE_BACKEND=azure`. The existing API continues to enforce recording
+access and streams audio from the configured storage backend.
 
 Signed-in users can open **Dashboard** from the account menu to view all of
 their saved recordings, replay a recording with its saved note annotations,
@@ -135,7 +167,4 @@ students can read them but cannot change them.
 
 New recordings are owned by the signed-in account. Existing recordings saved
 with the old browser key are attached to the account that first opens that
-archive while signed in. Their audio remains in the `practice_recordings`
-volume. The recording model uses Django's storage API, so a future Azure Blob
-implementation can replace local file storage while keeping the API and React
-workflow.
+archive while signed in. Audio stays in the selected storage backend.

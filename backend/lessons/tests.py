@@ -1,9 +1,12 @@
 import json
 import re
 import tempfile
+from io import StringIO
+from unittest.mock import patch
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
+from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.management import call_command
@@ -249,6 +252,37 @@ class PracticeRecordingApiTests(TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(storage.exists(audio_name))
         self.assertFalse(PracticeRecording.objects.filter(id=recording.id).exists())
+
+    @override_settings(MEDIA_STORAGE_BACKEND="azure")
+    def test_migrate_recordings_to_azure_copies_files_and_is_idempotent(self):
+        recording = PracticeRecording.objects.create(
+            user=self.user,
+            exercise=self.exercise,
+            exercise_title=self.exercise.title,
+            audio=SimpleUploadedFile(
+                "migration-recording.webm",
+                b"recording to migrate",
+                content_type="audio/webm",
+            ),
+            audio_content_type="audio/webm",
+            settings=self.recording_settings(),
+        )
+        audio_name = recording.audio.name
+        azure_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(azure_directory.cleanup)
+        azure_storage = FileSystemStorage(location=azure_directory.name)
+
+        with patch(
+            "lessons.management.commands.migrate_recordings_to_azure.default_storage",
+            azure_storage,
+        ):
+            call_command("migrate_recordings_to_azure", stdout=StringIO(), verbosity=0)
+            self.assertTrue(azure_storage.exists(audio_name))
+            with azure_storage.open(audio_name, "rb") as copied_file:
+                self.assertEqual(copied_file.read(), b"recording to migrate")
+            call_command("migrate_recordings_to_azure", stdout=StringIO(), verbosity=0)
+
+        self.assertTrue(recording.audio.storage.exists(audio_name))
 
 
 class MusicClassAndHomeworkApiTests(TestCase):
