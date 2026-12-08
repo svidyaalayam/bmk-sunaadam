@@ -65,31 +65,44 @@ STATIC_URL = "/static/"
 MEDIA_ROOT = os.environ.get("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media"))
 MEDIA_STORAGE_BACKEND = os.environ.get("MEDIA_STORAGE_BACKEND", "local").strip().lower()
 if MEDIA_STORAGE_BACKEND == "azure":
+    azure_connection_string = os.environ.get(
+        "AZURE_STORAGE_CONNECTION_STRING", ""
+    ).strip()
     azure_account_name = os.environ.get("AZURE_ACCOUNT_NAME", "").strip()
     azure_account_key = os.environ.get("AZURE_ACCOUNT_KEY", "").strip()
-    azure_container = os.environ.get("AZURE_CONTAINER", "").strip()
-    missing_azure_settings = [
-        name
-        for name, value in (
-            ("AZURE_ACCOUNT_NAME", azure_account_name),
-            ("AZURE_ACCOUNT_KEY", azure_account_key),
-            ("AZURE_CONTAINER", azure_container),
+    azure_container = (
+        os.environ.get("AZURE_STORAGE_CONTAINER")
+        or os.environ.get("AZURE_CONTAINER", "")
+    ).strip()
+    missing_azure_settings = []
+    if not azure_connection_string:
+        missing_azure_settings.extend(
+            name
+            for name, value in (
+                ("AZURE_ACCOUNT_NAME", azure_account_name),
+                ("AZURE_ACCOUNT_KEY", azure_account_key),
+            )
+            if not value
         )
-        if not value
-    ]
+    if not azure_container:
+        missing_azure_settings.append("AZURE_STORAGE_CONTAINER")
     if missing_azure_settings:
         raise ImproperlyConfigured(
             "Azure media storage requires: " + ", ".join(missing_azure_settings)
         )
+    azure_options = {
+        "azure_container": azure_container,
+        "expiration_secs": 3600,
+    }
+    if azure_connection_string:
+        azure_options["connection_string"] = azure_connection_string
+    else:
+        azure_options["account_name"] = azure_account_name
+        azure_options["account_key"] = azure_account_key
     STORAGES = {
         "default": {
             "BACKEND": "storages.backends.azure_storage.AzureStorage",
-            "OPTIONS": {
-                "account_name": azure_account_name,
-                "account_key": azure_account_key,
-                "azure_container": azure_container,
-                "expiration_secs": 3600,
-            },
+            "OPTIONS": azure_options,
         },
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
