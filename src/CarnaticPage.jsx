@@ -2391,6 +2391,7 @@ export default function CarnaticPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/">Carnatic notes</a>
           <a href="/shruthi">Shruthi tuner</a>
+          {!authLoading && user && <a href="/quiz">Quiz</a>}
           <a href="/about">About &amp; guide</a>
           <span aria-current="page">Dashboard</span>
           <AccountMenu />
@@ -3302,6 +3303,7 @@ export default function CarnaticPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <span aria-current="page">Carnatic notes</span>
           <a href="/shruthi">Shruthi tuner</a>
+          {!authLoading && user && <a href="/quiz">Quiz</a>}
           <a href="/about">About &amp; guide</a>
           <AccountMenu />
         </nav>
@@ -3316,6 +3318,7 @@ export default function CarnaticPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <span aria-current="page">Carnatic notes</span>
           <a href="/shruthi">Shruthi tuner</a>
+          {!authLoading && user && <a href="/quiz">Quiz</a>}
           <a href="/about">About &amp; guide</a>
           <AccountMenu />
         </nav>
@@ -3332,6 +3335,7 @@ export default function CarnaticPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <span aria-current="page">Carnatic notes</span>
         <a href="/shruthi">Shruthi tuner</a>
+        {!authLoading && user && <a href="/quiz">Quiz</a>}
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>

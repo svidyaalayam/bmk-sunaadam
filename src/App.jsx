@@ -6,6 +6,7 @@ import { noteLabel, NOTES } from "./notes";
 import { createScalePlayer } from "./player";
 import "./App.css";
 import AccountMenu from "./AccountMenu";
+import { useAuth } from "./auth";
 
 const IDLE_FRAME = {
   activeIndex: -1,
@@ -15,6 +16,7 @@ const IDLE_FRAME = {
 };
 
 export default function App() {
+  const { user, loading } = useAuth();
   const canvasRef = useRef(null);
   const frameRef = useRef(IDLE_FRAME);
   const noteRef = useRef(-1);
@@ -90,6 +92,7 @@ export default function App() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/shruthi">Shruthi tuner</a>
         <a href="/carnatic">Carnatic notes</a>
+        {!loading && user && <a href="/quiz">Quiz</a>}
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
