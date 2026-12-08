@@ -111,13 +111,15 @@ Azure Blob Storage instead.
 
    ```dotenv
    MEDIA_STORAGE_BACKEND=azure
-   AZURE_ACCOUNT_NAME=your-storage-account
-   AZURE_ACCOUNT_KEY=your-storage-account-key
-   AZURE_CONTAINER=sunaadam-media
+   AZURE_STORAGE_CONNECTION_STRING="DefaultEndpointsProtocol=https;AccountName=your-storage-account;AccountKey=your-storage-account-key;EndpointSuffix=core.windows.net"
+   AZURE_STORAGE_CONTAINER=sunaadam-media
    ```
 
-   Keep `.env` out of source control. For a hosted deployment, store the
-   account key in the platform's secret configuration.
+   The connection string must be the full value from the Azure Storage account.
+   As an alternative, configure `AZURE_ACCOUNT_NAME` and `AZURE_ACCOUNT_KEY`
+   instead of `AZURE_STORAGE_CONNECTION_STRING`. The container must already
+   exist. Keep these secrets out of source control; for a hosted deployment,
+   store the connection string in the platform's secret configuration.
 3. Rebuild and start the backend, then copy recordings already in the Docker
    volume:
 

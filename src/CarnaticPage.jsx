@@ -34,6 +34,7 @@ import { SessionTreeDropdown } from "./SessionTreeDropdown";
 import { StudentExerciseProgress } from "./StudentExerciseProgress";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
+import { getMicrophoneAccessErrorMessage } from "./recordingErrors";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
 
 const FALLBACK_SESSIONS = [
@@ -1148,7 +1149,24 @@ export default function CarnaticPage() {
   }
 
   async function startMicrophoneRecording() {
-    if (!user || !currentExercise || playbackState !== "stopped") return;
+    setRecordingError("");
+    setRecordingArchiveError("");
+    if (authLoading) {
+      setRecordingError("Your account is still loading. Please try recording again in a moment.");
+      return;
+    }
+    if (!user) {
+      setRecordingError("Sign in to record and save your practice.");
+      return;
+    }
+    if (!currentExercise) {
+      setRecordingError("Choose an exercise before starting a recording.");
+      return;
+    }
+    if (playbackState !== "stopped") {
+      setRecordingError("Stop the current playback before starting a recording.");
+      return;
+    }
     const exerciseId = String(currentExercise.id);
     const capturePlaybackSchedule = buildTableSchedule(
       exerciseSections,
@@ -1207,9 +1225,11 @@ export default function CarnaticPage() {
         lyrics: [...section.lyrics],
       })),
     };
-    if (captureSettings.totalDuration <= 0) return;
+    if (captureSettings.totalDuration <= 0) {
+      setRecordingError("This exercise has no playable notes to record.");
+      return;
+    }
     setMicrophoneStarting(true);
-    setRecordingError("");
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
         throw new Error("Microphone recording is not supported in this browser.");
@@ -1331,7 +1351,7 @@ export default function CarnaticPage() {
       startMicrophoneAfterCountdownRef.current = false;
       stopMicrophoneMeter();
       setRecordingError(
-        error instanceof Error ? error.message : "Could not access the microphone.",
+        getMicrophoneAccessErrorMessage(error),
       );
     }
   }
@@ -3622,6 +3642,44 @@ export default function CarnaticPage() {
             </button>
           )}
         </div>
+        {(microphoneStarting ||
+          microphoneRecording ||
+          recordingError ||
+          recordingArchiveError ||
+          exportingVideo ||
+          playbackState !== "stopped" ||
+          !currentExercise ||
+          totalDuration <= 0 ||
+          (recordingBlob &&
+            recordingExerciseId === String(currentExercise?.id || ""))) && (
+          <p
+            className={`recording-control-status${recordingError || recordingArchiveError ? " recording-control-status--error" : ""}`}
+            role={recordingError || recordingArchiveError ? "alert" : "status"}
+            aria-live={recordingError || recordingArchiveError ? "assertive" : "polite"}
+          >
+            {recordingError ||
+              recordingArchiveError ||
+              (microphoneStarting
+                ? "Preparing microphone access. Allow the browser prompt to continue."
+                : microphoneRecording
+                  ? microphoneSignalDetected
+                    ? "Recording is in progress. Press Stop recording to finish."
+                    : "Recording is active, but no microphone sound is detected. Check the selected input and microphone volume."
+                  : exportingVideo
+                    ? "Wait for the video export to finish before recording."
+                    : playbackState !== "stopped"
+                      ? "Stop playback before starting a recording."
+                      : !currentExercise || totalDuration <= 0
+                        ? "Select an exercise with playable notes to enable recording."
+                        : recordingId !== null
+                          ? "Recording uploaded and saved to your account."
+                          : recordingSaveBusy
+                            ? "Uploading your recording to your account."
+                            : !user
+                              ? "Recording is ready to preview. Sign in to save it to your account."
+                              : "Recording complete. Preview it below, then select Save recording to upload it.")}
+          </p>
+        )}
       </section>
 
       <div ref={exerciseCardRef} className="exercise-record-area">
@@ -3733,9 +3791,11 @@ export default function CarnaticPage() {
         </div>
         )}
 
-        {(microphoneRecording ||
+        {(microphoneStarting ||
+          microphoneRecording ||
           (recordingUrl && recordingExerciseId === String(currentExercise?.id || "")) ||
-          recordingError) && (
+          recordingError ||
+          recordingArchiveError) && (
           <section
             className="practice-recording-panel"
             aria-label="Practice recording"
@@ -3743,13 +3803,35 @@ export default function CarnaticPage() {
           >
             <div className="practice-recording-heading">
               <div>
-                <h3>{microphoneRecording ? "Recording your practice" : "Practice recording"}</h3>
+                <h3>
+                  {microphoneRecording
+                    ? "Recording your practice"
+                    : microphoneStarting
+                      ? "Preparing your recording"
+                      : recordingBlob
+                        ? recordingId !== null
+                          ? "Recording saved"
+                          : "Recording complete"
+                        : "Practice recording"}
+                </h3>
                 <p>
                   {microphoneRecording
-                    ? "The microphone is recording while the exercise plays. Press Stop to finish early."
-                    : recordingUrl
-                      ? "Listen to your recording or replay it alongside the moving notes."
-                      : "Check microphone access, then try recording again."}
+                    ? microphoneSignalDetected
+                      ? "Recording is in progress. Press Stop recording to finish."
+                      : "Recording is active, but no microphone sound is detected. Check the selected input and microphone volume."
+                    : microphoneStarting
+                      ? "Allow microphone access if your browser prompts you. Recording starts after the count-in."
+                      : recordingBlob
+                        ? recordingId !== null
+                          ? "Your recording has been uploaded to your account and is ready to play."
+                          : !user
+                            ? "Your recording is ready to preview. Sign in to save it to your account."
+                            : recordingSaveBusy
+                              ? "Uploading your recording to your account."
+                              : "Your recording is ready to preview. Select Save recording to upload it to your account."
+                        : recordingUrl
+                          ? "Listen to your recording or replay it alongside the moving notes."
+                          : "Check the message below, then try recording again."}
                 </p>
                 {(microphoneRecording || recordingUrl) && recordingSettings && (
                   <p className="practice-recording-settings">
@@ -3788,7 +3870,7 @@ export default function CarnaticPage() {
                       }
                     >
                       {recordingId !== null
-                        ? "Saved on Docker"
+                        ? "Saved to account"
                         : recordingSaveBusy
                           ? "Saving..."
                           : "Save recording"}
@@ -3810,6 +3892,9 @@ export default function CarnaticPage() {
             )}
             {recordingError && (
               <p className="practice-recording-error" role="alert">{recordingError}</p>
+            )}
+            {recordingArchiveError && (
+              <p className="practice-recording-error" role="alert">{recordingArchiveError}</p>
             )}
           </section>
         )}

@@ -2206,6 +2206,19 @@ button:disabled {
   justify-content: flex-end;
 }
 
+.recording-control-status {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #426444;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.recording-control-status--error {
+  color: #a84320;
+}
+
 .microphone-source-select {
   display: flex;
   flex: 1 1 260px;
