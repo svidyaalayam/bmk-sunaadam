@@ -5,6 +5,7 @@ import AboutPage from "./AboutPage";
 import CarnaticPage from "./CarnaticPage";
 import QuizPage from "./QuizPage";
 import ShruthiPage from "./ShruthiPage";
+import VocalStudioPage from "./VocalStudioPage";
 import { AuthProvider } from "./auth";
 import "./index.css";
 
@@ -17,7 +18,9 @@ const Page =
         ? ShruthiPage
         : window.location.pathname === "/midi"
           ? App
-          : CarnaticPage;
+          : window.location.pathname === "/vocal-studio"
+            ? VocalStudioPage
+            : CarnaticPage;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

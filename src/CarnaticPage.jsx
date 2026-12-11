@@ -29,6 +29,7 @@ import {
   getNoteRange,
 } from "./frequencyAnalysis";
 import { resolveSessionRagamId } from "./sessionRagam";
+import VocalSynthPanel from "./VocalSynthPanel";
 import { pickInitialCarnaticSelection } from "./sessionTree";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 import { StudentExerciseProgress } from "./StudentExerciseProgress";
@@ -3336,6 +3337,7 @@ export default function CarnaticPage() {
         <span aria-current="page">Carnatic notes</span>
         <a href="/shruthi">Shruthi tuner</a>
         {!authLoading && user && <a href="/quiz">Quiz</a>}
+        <a href="/vocal-studio">Vocal synth</a>
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
@@ -4029,6 +4031,14 @@ export default function CarnaticPage() {
           video={readyLessonVideo}
         />
       )}
+
+      <VocalSynthPanel
+        currentExercise={currentExercise}
+        currentRagamName={selectedRagam?.name || currentExercise?.ragamName || ""}
+        currentSwaraIntervals={swaraIntervals}
+        activeSchedule={displaySchedule.filter((table) => !table.isExcluded)}
+        activeBpm={activePlaybackBpm}
+      />
     </main>
   );
 }

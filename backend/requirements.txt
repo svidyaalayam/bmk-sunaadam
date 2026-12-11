@@ -1,3 +1,12 @@
 Django>=5.2,<6.0
+djangorestframework>=3.15
 psycopg[binary]>=3.2,<4.0
 django-storages[azure]>=1.14.6,<2.0
+celery>=5.4
+redis>=5.0
+onnxruntime>=1.18
+numpy>=1.26
+scipy>=1.13
+soundfile>=0.12
+pydub>=0.25
+audioop-lts>=0.2.1
