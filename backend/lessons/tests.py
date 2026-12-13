@@ -6,15 +6,17 @@ from unittest.mock import patch
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.management import call_command
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from .models import (
     ClassHomework,
     Exercise,
+    ExercisePlaybackPart,
     ExerciseSection,
     HomeworkCompletion,
     Melakarta,
@@ -29,6 +31,19 @@ from .models import (
 
 
 OWNER_KEY = UUID("83a6688e-c4d0-44d0-9db4-1ffb88297db1")
+
+
+class ExercisePlaybackPartValidationTests(SimpleTestCase):
+    def test_notes_per_beat_accepts_values_through_eight(self):
+        for value in (1, 8):
+            with self.subTest(value=value):
+                ExercisePlaybackPart(notes_per_beat=value).clean()
+
+    def test_notes_per_beat_rejects_values_outside_one_through_eight(self):
+        for value in (0, 9):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError):
+                    ExercisePlaybackPart(notes_per_beat=value).clean()
 
 
 class PracticeRecordingApiTests(TestCase):

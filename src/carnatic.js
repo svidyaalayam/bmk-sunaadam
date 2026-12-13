@@ -43,6 +43,11 @@ export function parseLyrics(lyricsString = "") {
   return lyricsString.trim().split(/\s+/).filter(Boolean);
 }
 
+export function alignLyricsToNotes(notes, lyrics) {
+  if (!Array.isArray(lyrics) || !lyrics.length) return [];
+  return notes.map((_, index) => String(lyrics[index] ?? "").trim() || "-");
+}
+
 export function buildSectionRows(notes) {
   return notes.length ? [notes.map((note) => [note])] : [];
 }
@@ -94,6 +99,49 @@ function emptyNotesForUnits(units) {
   return result;
 }
 
+function getTalamRepeatCount(notes, beats, notesPerBeat, cyclesPerRow, repeatToCompleteTalam) {
+  if (!repeatToCompleteTalam) return 1;
+  const rowUnits = beats * cyclesPerRow * notesPerBeat * 4;
+  const noteUnits = notes.reduce((total, note) => total + noteDurationUnits(note), 0);
+  return leastCommonMultiple(noteUnits, rowUnits) / noteUnits;
+}
+
+function repeatTalamValues(values, repeatCount, repeatToCompleteTalam, nonRepeatingNoteIndices) {
+  const nonRepeatingIndices = new Set(nonRepeatingNoteIndices);
+  if (repeatToCompleteTalam && nonRepeatingIndices.size) {
+    return [
+      ...values,
+      ...Array.from(
+        { length: repeatCount - 1 },
+        () => values.filter((_, index) => !nonRepeatingIndices.has(index)),
+      ).flat(),
+    ];
+  }
+  return repeatToCompleteTalam
+    ? Array.from({ length: repeatCount }, () => values).flat()
+    : values;
+}
+
+export function expandTalamValuesAlongNotes(
+  notes,
+  values,
+  beats,
+  notesPerBeat,
+  cyclesPerRow = 1,
+  repeatToCompleteTalam = true,
+  nonRepeatingNoteIndices = [],
+) {
+  if (!notes.length || beats < 1) return [];
+  const repeatCount = getTalamRepeatCount(
+    notes,
+    beats,
+    notesPerBeat,
+    cyclesPerRow,
+    repeatToCompleteTalam,
+  );
+  return repeatTalamValues(values, repeatCount, repeatToCompleteTalam, nonRepeatingNoteIndices);
+}
+
 export function buildTalamRows(
   notes,
   beats,
@@ -106,26 +154,20 @@ export function buildTalamRows(
   if (!notes.length || beats < 1) return [];
 
   const rowUnits = beats * cyclesPerRow * notesPerBeat * 4;
-  const noteUnits = notes.reduce(
-    (total, note) => total + noteDurationUnits(note),
-    0,
+  const repeatCount = getTalamRepeatCount(
+    notes,
+    beats,
+    notesPerBeat,
+    cyclesPerRow,
+    repeatToCompleteTalam,
   );
-
-  const repeatCount = repeatToCompleteTalam
-    ? leastCommonMultiple(noteUnits, rowUnits) / noteUnits
-    : 1;
+  const repeatedNotes = repeatTalamValues(
+    notes,
+    repeatCount,
+    repeatToCompleteTalam,
+    nonRepeatingNoteIndices,
+  );
   const nonRepeatingIndices = new Set(nonRepeatingNoteIndices);
-  const repeatedNotes = repeatToCompleteTalam && nonRepeatingIndices.size
-    ? [
-      ...notes,
-      ...Array.from(
-        { length: repeatCount - 1 },
-        () => notes.filter((_, index) => !nonRepeatingIndices.has(index)),
-      ).flat(),
-    ]
-    : repeatToCompleteTalam
-      ? Array.from({ length: repeatCount }, () => notes).flat()
-      : notes;
 
   const rows = [];
   let row = [];
@@ -202,6 +244,32 @@ export function buildTalamRows(
   }
 
   return rows;
+}
+
+export function alignLyricsToTalamRows(
+  rows,
+  notes,
+  lyrics,
+  beats,
+  notesPerBeat,
+  cyclesPerRow = 1,
+  repeatToCompleteTalam = true,
+  nonRepeatingNoteIndices = [],
+) {
+  const alignedLyrics = alignLyricsToNotes(notes, lyrics);
+  const repeatedLyrics = expandTalamValuesAlongNotes(
+    notes,
+    alignedLyrics,
+    beats,
+    notesPerBeat,
+    cyclesPerRow,
+    repeatToCompleteTalam,
+    nonRepeatingNoteIndices,
+  );
+  let lyricIndex = 0;
+  return rows.map((row) => row.map((cell) => cell.map(
+    () => repeatedLyrics[lyricIndex++] ?? "-",
+  )));
 }
 
 export function getTableDuration(
@@ -291,8 +359,8 @@ function buildSectionSequenceContent(
     noteSwaraIntervals.push(...section.notes.map(() => section.swaraIntervals || null));
     if (includeLyrics) {
       const sectionLyrics = section.lyrics?.length
-        ? section.lyrics
-        : Array.from({ length: section.notes.length }, () => "");
+        ? alignLyricsToNotes(section.notes, section.lyrics)
+        : Array.from({ length: section.notes.length }, () => "-");
       lyrics.push(...sectionLyrics);
       displayLyrics.push(...sectionLyrics);
     }

@@ -372,8 +372,8 @@ class ExercisePlaybackPart(models.Model):
 
     def clean(self):
         super().clean()
-        if self.notes_per_beat not in {1, 2, 3, 4}:
-            raise ValidationError({"notes_per_beat": "Choose 1, 2, 3 or 4 notes per beat."})
+        if not 1 <= self.notes_per_beat <= 8:
+            raise ValidationError({"notes_per_beat": "Choose between 1 and 8 notes per beat."})
         if self.repeat_count < 1:
             raise ValidationError({"repeat_count": "Repeat count must be at least 1."})
         if self.section_id and self.exercise_id and self.section.exercise_id != self.exercise_id:

@@ -108,7 +108,7 @@ class ParserAndEngineTests(APITestCase):
         # Next syllable starts on 'S' -> 'yu'
         self.assertEqual((spans[12].base_swara, spans[12].syllable, spans[12].sustain_only), ("S", "yu", False))
 
-    def test_extra_notes_beyond_lyrics_sing_sargam(self):
+    def test_notes_without_lyrics_continue_the_previous_syllable(self):
         mixed_comp = {
             "title": "Charanam + Swaram",
             "ragam_name": "Mohanam",
@@ -125,18 +125,54 @@ class ParserAndEngineTests(APITestCase):
         self.assertEqual(
             [(s.base_swara, s.beats, s.syllable, s.sustain_only) for s in spans],
             [
-                ("G", 2, "Sa", False),
-                ("G", 2, "nnu", False),
+                ("G", 2.0, "Sa", False),
+                ("G", 2.0, "nnu", False),
                 ("G", 1, "tam", False),
                 ("P", 1, "tam", True),
                 ("G", 1, "tam", True),
                 ("R", 1, "tam", True),
-                ("G", 2, "ga", False),
-                ("G", 1, "ga", False),
-                ("R", 1, "ri", False),
-                ("G", 1, "ga", False),
-                ("R", 1, "ri", False),
+                ("G", 2.0, "tam", True),
+                ("G", 1, "tam", True),
+                ("R", 1, "tam", True),
+                ("G", 1, "tam", True),
+                ("R", 1, "tam", True),
             ],
+        )
+
+    def test_half_note_markers_preserve_lyric_alignment_and_duration(self):
+        composition = {
+            "title": "Half-note alignment",
+            "ragam_name": "Mohanam",
+            "sections": [
+                {
+                    "title": "Main",
+                    "notes": "S ;* R* G P",
+                    "lyrics": "Ra - ra ve nu ignored",
+                }
+            ],
+        }
+        parts = parse_composition(composition, tonic_hz=261.6256, beat_duration_sec=0.5)
+        spans = parts[0].sections[0].spans
+        self.assertEqual(
+            [(span.base_swara, span.beats, span.syllable) for span in spans],
+            [("S", 1.5, "Ra"), ("R", 0.5, "ra"), ("G", 1, "ve"), ("P", 1, "nu")],
+        )
+        self.assertEqual(
+            [span.duration_sec for span in spans],
+            [0.75, 0.25, 0.5, 0.5],
+        )
+
+    def test_missing_lyrics_are_padded_with_sustain_markers(self):
+        composition = {
+            "title": "Missing lyrics",
+            "ragam_name": "Mohanam",
+            "sections": [{"title": "Main", "notes": "S R G", "lyrics": "Ra"}],
+        }
+        parts = parse_composition(composition, tonic_hz=261.6256, beat_duration_sec=0.5)
+        spans = parts[0].sections[0].spans
+        self.assertEqual(
+            [(span.syllable, span.sustain_only) for span in spans],
+            [("Ra", False), ("Ra", True), ("Ra", True)],
         )
 
     def test_parse_composition_sargam_and_speed_scaling(self):

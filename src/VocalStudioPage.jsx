@@ -51,6 +51,8 @@ export default function VocalStudioPage() {
   const [keepSpeeds, setKeepSpeeds] = useState({ 1: true, 2: true, 3: true, 4: true });
 
   useEffect(() => {
+    if (loading || user?.role !== "admin") return undefined;
+
     const controller = new AbortController();
     fetch("/api/curriculum/", { signal: controller.signal, credentials: "include" })
       .then(async (res) => {
@@ -82,7 +84,7 @@ export default function VocalStudioPage() {
         setCurriculumError(err instanceof Error ? err.message : "Could not load curriculum.");
       });
     return () => controller.abort();
-  }, []);
+  }, [loading, user?.role]);
 
   const sessionExercises = useMemo(
     () => exercises.filter((ex) => String(ex.sessionId) === String(selectedSessionId)),
@@ -156,6 +158,29 @@ export default function VocalStudioPage() {
       setSelectedRagamId(String(ex.ragamId));
     }
   };
+
+  if (loading || user?.role !== "admin") {
+    const checkingAccount = loading;
+    return (
+      <main className="page">
+        <nav className="top-nav" aria-label="Main navigation">
+          <a href="/carnatic">Carnatic notes</a>
+          <a href="/shruthi">Shruthi tuner</a>
+          {!loading && user && <a href="/quiz">Quiz</a>}
+          <a href="/about">About &amp; guide</a>
+          <AccountMenu />
+        </nav>
+        {checkingAccount ? (
+          <p className="status" role="status">Checking your account…</p>
+        ) : (
+          <section className="student-access-gate" role="region" aria-label="Access denied">
+            <h2>Access denied</h2>
+            <p>Vocal synth is available to admin users only.</p>
+          </section>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="page">

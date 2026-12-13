@@ -5,6 +5,8 @@ import {
   buildTableSchedule,
   buildSectionRows,
   buildTalamRows,
+  alignLyricsToTalamRows,
+  alignLyricsToNotes,
   DEFAULT_EXERCISES,
   formatCarnaticNote,
   getCarnaticNoteClasses,
@@ -29,7 +31,6 @@ import {
   getNoteRange,
 } from "./frequencyAnalysis";
 import { resolveSessionRagamId } from "./sessionRagam";
-import VocalSynthPanel from "./VocalSynthPanel";
 import { pickInitialCarnaticSelection } from "./sessionTree";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 import { StudentExerciseProgress } from "./StudentExerciseProgress";
@@ -3337,7 +3338,7 @@ export default function CarnaticPage() {
         <span aria-current="page">Carnatic notes</span>
         <a href="/shruthi">Shruthi tuner</a>
         {!authLoading && user && <a href="/quiz">Quiz</a>}
-        <a href="/vocal-studio">Vocal synth</a>
+        {user?.role === "admin" && <a href="/vocal-studio">Vocal synth</a>}
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
@@ -4032,13 +4033,6 @@ export default function CarnaticPage() {
         />
       )}
 
-      <VocalSynthPanel
-        currentExercise={currentExercise}
-        currentRagamName={selectedRagam?.name || currentExercise?.ragamName || ""}
-        currentSwaraIntervals={swaraIntervals}
-        activeSchedule={displaySchedule.filter((table) => !table.isExcluded)}
-        activeBpm={activePlaybackBpm}
-      />
     </main>
   );
 }
@@ -4727,14 +4721,15 @@ function NoteTable({
   const rowComments = tableComments.filter((comment) => comment.scope === "row");
   const lyricRows = lyrics.length
     ? noTalam
-      ? buildSectionRows(lyrics)
-      : buildTalamRows(
+      ? buildSectionRows(alignLyricsToNotes(notes, lyrics))
+      : alignLyricsToTalamRows(
+        rows,
+        notes,
         lyrics,
         beats,
         notesPerBeat,
         cyclesPerRow,
         repeatToCompleteTalam,
-        completeTalamWithEmptyNotes,
         nonRepeatingNoteIndices,
       )
     : [];

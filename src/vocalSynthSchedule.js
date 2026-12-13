@@ -1,4 +1,8 @@
-import { buildTalamRows } from "./carnatic";
+import {
+  alignLyricsToNotes,
+  buildTalamRows,
+  expandTalamValuesAlongNotes,
+} from "./carnatic.js";
 
 /**
  * Convert an active CarnaticPage displaySchedule (from buildTableSchedule)
@@ -22,8 +26,13 @@ export function scheduleToCompositionJson({
   activeTables.forEach((table, idx) => {
     const rawNotes = table.displayNotes?.length ? table.displayNotes : table.notes || [];
     const rawLyrics = table.displayLyrics?.length ? table.displayLyrics : table.lyrics || [];
+    const alignedLyrics = alignLyricsToNotes(rawNotes, rawLyrics);
     const noTalam = Boolean(table.noTalam);
     const notesPerBeat = noTalam ? 1 : Math.max(1, Number(table.notesPerBeat || 1));
+    const repeatToCompleteTalam = table.repeatToCompleteTalam ?? true;
+    const completeTalamWithEmptyNotes = table.completeTalamWithEmptyNotes ?? false;
+    const nonRepeatingNoteIndices =
+      table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices || [];
 
     const noteRows = noTalam
       ? [[rawNotes]]
@@ -32,33 +41,34 @@ export function scheduleToCompositionJson({
           table.beats || 8,
           notesPerBeat,
           table.cyclesPerRow || 1,
-          table.repeatToCompleteTalam ?? true,
-          table.completeTalamWithEmptyNotes ?? false,
-          table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices || [],
+          repeatToCompleteTalam,
+          completeTalamWithEmptyNotes,
+          nonRepeatingNoteIndices,
         );
 
-    const expandedNotes = noteRows
+    const expandedNoteTokens = noteRows
       .flat(2)
       .filter((tok) => tok !== null && tok !== undefined && String(tok).trim() !== "")
-      .join(" ");
+    const expandedNotes = expandedNoteTokens.join(" ");
 
     let expandedLyrics = "";
-    if (rawLyrics.length) {
-      const lyricRows = noTalam
-        ? [[rawLyrics]]
-        : buildTalamRows(
-            rawLyrics,
+    if (alignedLyrics.length) {
+      const expandedLyricTokens = noTalam
+        ? alignedLyrics
+        : expandTalamValuesAlongNotes(
+            rawNotes,
+            alignedLyrics,
             table.beats || 8,
             notesPerBeat,
             table.cyclesPerRow || 1,
-            table.repeatToCompleteTalam ?? true,
-            table.completeTalamWithEmptyNotes ?? false,
-            table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices || [],
+            repeatToCompleteTalam,
+            nonRepeatingNoteIndices,
           );
-      expandedLyrics = lyricRows
-        .flat(2)
-        .filter((tok) => tok !== null && tok !== undefined && String(tok).trim() !== "")
-        .join(" ");
+      const lyricsForNotes = expandedLyricTokens.slice(0, expandedNoteTokens.length);
+      while (lyricsForNotes.length < expandedNoteTokens.length) {
+        lyricsForNotes.push("-");
+      }
+      expandedLyrics = lyricsForNotes.join(" ");
     }
 
     if (!expandedNotes.trim()) return;

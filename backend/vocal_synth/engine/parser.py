@@ -76,7 +76,7 @@ class SwaraSpan:
     base_swara: str
     semitone_offset: int
     freq_hz: float
-    beats: int
+    beats: float
     duration_sec: float
     syllable: str
     sustain_only: bool = False
@@ -181,20 +181,22 @@ def parse_swara_token(token: str, ragam_map: dict[str, int]) -> tuple[str, int] 
     return base, semitone + octave_shift
 
 
-def _tokenize_notes(notes_str: str) -> list[str]:
-    """Split notes string, separating trailing ';' extensions attached to tokens."""
-    tokens: list[str] = []
+def _tokenize_notes(notes_str: str) -> list[tuple[str, float]]:
+    """Split notes into tokens and duration multipliers, preserving half-note markers."""
+    tokens: list[tuple[str, float]] = []
     for raw in (notes_str or "").split():
+        marker_count = raw.count("*") + raw.count("_")
+        duration_multiplier = 0.5 if marker_count == 1 else 0.25 if marker_count == 2 else 1.0
         cleaned = raw.replace("*", "").replace("_", "")
         if cleaned == ";":
-            tokens.append(";")
+            tokens.append((";", duration_multiplier))
             continue
         stripped = cleaned.rstrip(";")
         semi_count = len(cleaned) - len(stripped)
         if stripped:
-            tokens.append(stripped)
+            tokens.append((stripped, duration_multiplier))
         for _ in range(semi_count):
-            tokens.append(";")
+            tokens.append((";", 1.0))
     return tokens
 
 
@@ -215,6 +217,9 @@ def parse_section_spans(
     lyrics_raw = (section.get("lyrics") or "").strip()
     lyric_tokens = lyrics_raw.split() if lyrics_raw else []
     use_sargam = len(lyric_tokens) == 0
+    if not use_sargam:
+        lyric_tokens = lyric_tokens[:len(note_tokens)]
+        lyric_tokens.extend(["-"] * (len(note_tokens) - len(lyric_tokens)))
 
     speed = max(1, int(notes_per_beat or 1))
     unit_sec = float(beat_duration_sec) / float(speed)
@@ -223,20 +228,19 @@ def parse_section_spans(
     last_syllable = "sa"
     last_note_info: tuple[str, str, int] | None = None  # (raw_swara, base, semitone)
 
-    for idx, tok in enumerate(note_tokens):
-        beyond_lyrics = use_sargam or idx >= len(lyric_tokens)
-        raw_lyric = "-" if beyond_lyrics else lyric_tokens[idx]
+    for idx, (tok, duration_multiplier) in enumerate(note_tokens):
+        raw_lyric = "-" if use_sargam else lyric_tokens[idx]
 
         if tok == ";":
-            if spans and (beyond_lyrics or raw_lyric == "-"):
+            if spans and (use_sargam or raw_lyric == "-"):
                 prev = spans[-1]
                 spans[-1] = SwaraSpan(
                     swara=prev.swara,
                     base_swara=prev.base_swara,
                     semitone_offset=prev.semitone_offset,
                     freq_hz=prev.freq_hz,
-                    beats=prev.beats + 1,
-                    duration_sec=(prev.beats + 1) * unit_sec,
+                    beats=prev.beats + duration_multiplier,
+                    duration_sec=(prev.beats + duration_multiplier) * unit_sec,
                     syllable=prev.syllable,
                     sustain_only=prev.sustain_only,
                 )
@@ -250,8 +254,8 @@ def parse_section_spans(
                         base_swara=base,
                         semitone_offset=semitone,
                         freq_hz=freq_hz,
-                        beats=1,
-                        duration_sec=unit_sec,
+                        beats=duration_multiplier,
+                        duration_sec=duration_multiplier * unit_sec,
                         syllable=raw_lyric,
                         sustain_only=False,
                     )
@@ -264,7 +268,7 @@ def parse_section_spans(
         base, semitone = parsed
         last_note_info = (tok, base, semitone)
 
-        if beyond_lyrics:
+        if use_sargam:
             syllable = SARGAM_SYLLABLES[base]
             last_syllable = syllable
             sustain_only = False
@@ -283,8 +287,8 @@ def parse_section_spans(
                 base_swara=base,
                 semitone_offset=semitone,
                 freq_hz=freq_hz,
-                beats=1,
-                duration_sec=unit_sec,
+                beats=duration_multiplier,
+                duration_sec=duration_multiplier * unit_sec,
                 syllable=syllable,
                 sustain_only=sustain_only,
             )
