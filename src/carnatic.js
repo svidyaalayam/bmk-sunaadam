@@ -101,7 +101,7 @@ function emptyNotesForUnits(units) {
 
 function getTalamRepeatCount(notes, beats, notesPerBeat, cyclesPerRow, repeatToCompleteTalam) {
   if (!repeatToCompleteTalam) return 1;
-  const rowUnits = beats * cyclesPerRow * notesPerBeat * 4;
+  const rowUnits = beats * cyclesPerRow * Math.round(notesPerBeat * 4);
   const noteUnits = notes.reduce((total, note) => total + noteDurationUnits(note), 0);
   return leastCommonMultiple(noteUnits, rowUnits) / noteUnits;
 }
@@ -153,7 +153,8 @@ export function buildTalamRows(
 ) {
   if (!notes.length || beats < 1) return [];
 
-  const rowUnits = beats * cyclesPerRow * notesPerBeat * 4;
+  const cellUnitsLimit = Math.round(notesPerBeat * 4);
+  const rowUnits = beats * cyclesPerRow * cellUnitsLimit;
   const repeatCount = getTalamRepeatCount(
     notes,
     beats,
@@ -178,9 +179,9 @@ export function buildTalamRows(
   repeatedNotes.forEach((note) => {
     const units = noteDurationUnits(note);
 
-    if (cellUnits && cellUnits + units > notesPerBeat * 4) {
+    if (cellUnits && cellUnits + units > cellUnitsLimit) {
       row.push(cell);
-      rowUnitsUsed += notesPerBeat * 4 - cellUnits;
+      rowUnitsUsed += cellUnitsLimit - cellUnits;
       cell = [];
       cellUnits = 0;
 
@@ -195,7 +196,7 @@ export function buildTalamRows(
     cellUnits += units;
     rowUnitsUsed += units;
 
-    if (cellUnits === notesPerBeat * 4) {
+    if (cellUnits === cellUnitsLimit) {
       row.push(cell);
       cell = [];
       cellUnits = 0;
@@ -219,7 +220,7 @@ export function buildTalamRows(
   if (!repeatToCompleteTalam) {
     if (completeTalamWithEmptyNotes) {
       if (cell.length) {
-        const remainingInCell = notesPerBeat * 4 - cellUnits;
+        const remainingInCell = cellUnitsLimit - cellUnits;
         if (remainingInCell > 0) {
           cell.push(...emptyNotesForUnits(remainingInCell));
         }
@@ -230,7 +231,7 @@ export function buildTalamRows(
       const totalBeats = beats * cyclesPerRow;
       if (row.length > 0 && row.length < totalBeats) {
         while (row.length < totalBeats) {
-          row.push(emptyNotesForUnits(notesPerBeat * 4));
+          row.push(emptyNotesForUnits(cellUnitsLimit));
         }
       }
       if (row.length) {
@@ -330,27 +331,30 @@ function buildSectionSequenceContent(
   let insertedGapCount = 0;
 
   for (const section of sections) {
-    const phaseCount = Math.floor(phase * notesPerBeat + 1e-8);
-    const configuredGapCount = Math.max(0, Number(section.startNotesGap || 0));
-    const gapCount = applyGaps
-      ? Math.max(0, configuredGapCount - phaseCount)
+    const cellUnitsLimit = Math.round(notesPerBeat * 4);
+    const phaseUnits = Math.round(phase * cellUnitsLimit);
+    const configuredGapUnits = Math.round(Math.max(0, Number(section.startNotesGap || 0)) * 4);
+    const gapUnits = applyGaps
+      ? Math.max(0, configuredGapUnits - phaseUnits)
       : 0;
     const displayGapStart = displayNotes.length;
-    const displayGapCount = showGapMarkers ? configuredGapCount : 0;
-    for (let gapIndex = 0; gapIndex < displayGapCount; gapIndex += 1) {
+    const displayGapUnits = showGapMarkers ? configuredGapUnits : 0;
+    const displayGapTokens = emptyNotesForUnits(displayGapUnits);
+    const gapTokens = emptyNotesForUnits(gapUnits);
+    for (let gapIndex = 0; gapIndex < displayGapTokens.length; gapIndex += 1) {
       displayNonRepeatingNoteIndices.push(displayNotes.length);
-      displayNotes.push(";");
+      displayNotes.push(displayGapTokens[gapIndex]);
       if (includeLyrics) displayLyrics.push("");
     }
-    for (let gapIndex = 0; gapIndex < gapCount; gapIndex += 1) {
+    for (let gapIndex = 0; gapIndex < gapTokens.length; gapIndex += 1) {
       nonRepeatingNoteIndices.push(notes.length);
       audioToDisplayNoteIndices.push(displayGapStart + gapIndex);
-      notes.push(";");
+      notes.push(gapTokens[gapIndex]);
       noteSwaraIntervals.push(null);
       if (includeLyrics) lyrics.push("");
     }
-    insertedGapCount += gapCount;
-    phase = (phase + gapCount / notesPerBeat) % 1;
+    insertedGapCount += gapUnits / 4;
+    phase = (phase + gapUnits / cellUnitsLimit) % 1;
     notes.push(...section.notes);
     displayNotes.push(...section.notes);
     for (let noteIndex = 0; noteIndex < section.notes.length; noteIndex += 1) {
@@ -472,7 +476,7 @@ export function buildTableSchedule(
         const noTalam = selectedSections.length > 0
           && selectedSections.every((section) => section.noTalam);
         const repeatCount = Math.max(1, step.repeatCount || 1);
-        const notesPerBeat = noTalam ? 1 : Math.max(1, step.notesPerBeat || 1);
+        const notesPerBeat = noTalam ? 1 : Math.max(0.5, Number(step.notesPerBeat || 1));
         const partKey = String(step.id ?? `step-${stepIndex}`);
         const repetitions = expandRepeats ? repeatCount : 1;
         const startPhase = phase;
@@ -486,7 +490,7 @@ export function buildTableSchedule(
             noTalam ? 0 : phase,
             repeatIndex === 0 && !hasPreviousPlayableStep,
             hasLyrics,
-            repeatIndex === 0,
+            true,
           );
           if (!noTalam && !excludedPartKeys.includes(partKey)) {
             phase = (

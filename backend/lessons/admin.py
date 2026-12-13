@@ -31,6 +31,7 @@ from .models import (
     TeacherRecordingComment,
     TermsAndCondition,
     UserProfile,
+    format_half_step_number,
 )
 
 
@@ -131,6 +132,13 @@ class ExerciseSectionInline(admin.StackedInline):
         "position",
     )
 
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if db_field.name == "start_notes_gap" and formfield:
+            formfield.widget.attrs["step"] = "0.5"
+            formfield.widget.attrs["min"] = "0"
+        return formfield
+
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "ragam":
             kwargs["help_text"] = (
@@ -176,6 +184,9 @@ class ExercisePlaybackPartForm(forms.ModelForm):
     class Meta:
         model = ExercisePlaybackPart
         fields = ("name", "step_number", "position", "section_order", "notes_per_beat", "repeat_count")
+        widgets = {
+            "notes_per_beat": forms.NumberInput(attrs={"step": "0.5", "min": "0.5", "max": "8"}),
+        }
 
     def __init__(self, *args, **kwargs):
         parent_exercise = kwargs.pop("parent_exercise", None)
@@ -288,7 +299,7 @@ def _exercise_to_export_dict(exercise):
             "step_number": part.step_number,
             "position": part.position,
             "section_order_titles": order_titles,
-            "notes_per_beat": part.notes_per_beat,
+            "notes_per_beat": format_half_step_number(part.notes_per_beat),
             "repeat_count": part.repeat_count,
         })
 
@@ -311,7 +322,7 @@ def _exercise_to_export_dict(exercise):
                 "description": s.description,
                 "ragam_name": s.ragam.name if s.ragam_id else None,
                 "no_talam": s.no_talam,
-                "start_notes_gap": s.start_notes_gap,
+                "start_notes_gap": format_half_step_number(s.start_notes_gap),
                 "notes": s.notes,
                 "lyrics": s.lyrics,
                 "position": s.position,
@@ -431,6 +442,13 @@ class ExerciseAdmin(admin.ModelAdmin):
     exclude = ("melakarta",)
     inlines = (ExerciseSectionInline, ExercisePlaybackPartInline)
     ordering = ("session", "position", "title")
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if db_field.name == "start_notes_gap" and formfield:
+            formfield.widget.attrs["step"] = "0.5"
+            formfield.widget.attrs["min"] = "0"
+        return formfield
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "ragam":

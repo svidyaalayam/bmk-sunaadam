@@ -35,7 +35,7 @@ function getShruthiFrequency(shruthi) {
 export function createCarnaticAudio() {
   let context = null;
   let masterGain = null;   // all audio → masterGain → context.destination
-  let activeVoice = null;
+  let activeVoices = [];
   let activeBellNodes = [];
 
   function getContext() {
@@ -56,20 +56,33 @@ export function createCarnaticAudio() {
     return masterGain;
   }
 
-  function stopVoice() {
-    if (!activeVoice || !context || context.state === "closed") return;
-    const stopAt = context.currentTime + 0.04;
-    activeVoice.gain.gain.cancelScheduledValues(context.currentTime);
-    activeVoice.gain.gain.setValueAtTime(activeVoice.gain.gain.value, context.currentTime);
-    activeVoice.gain.gain.linearRampToValueAtTime(0.0001, stopAt);
-    activeVoice.nodes.forEach((node) => {
-      try {
-        node.stop(stopAt);
-      } catch {
-        // The node may already have ended.
+  function stopVoice(atTime = null) {
+    if (!activeVoices.length || !context || context.state === "closed") return;
+    const now = context.currentTime;
+    const fadeStart = Number.isFinite(atTime) ? Math.max(now, atTime) : now;
+    const stopAt = fadeStart + 0.04;
+    const remainingVoices = [];
+    for (const voice of activeVoices) {
+      if (voice.end <= fadeStart) {
+        if (voice.end > now) remainingVoices.push(voice);
+        continue;
       }
-    });
-    activeVoice = null;
+      voice.gain.gain.cancelScheduledValues(fadeStart);
+      if (Number.isFinite(atTime)) {
+        voice.gain.gain.setTargetAtTime(0.0001, fadeStart, 0.008);
+      } else {
+        voice.gain.gain.setValueAtTime(voice.gain.gain.value, fadeStart);
+        voice.gain.gain.linearRampToValueAtTime(0.0001, stopAt);
+      }
+      voice.nodes.forEach((node) => {
+        try {
+          node.stop(stopAt);
+        } catch {
+          // The node may already have ended.
+        }
+      });
+    }
+    activeVoices = remainingVoices;
   }
 
   function stopBell() {
@@ -96,10 +109,14 @@ export function createCarnaticAudio() {
     instrument = "veena",
     duration = 0.8,
     gamakamAmount = 0,
+    startTime = null,
   ) {
     const audioContext = getContext();
     if (audioContext.state === "suspended") audioContext.resume();
-    stopVoice();
+    const start = Number.isFinite(startTime)
+      ? Math.max(audioContext.currentTime, startTime)
+      : audioContext.currentTime;
+    stopVoice(Number.isFinite(startTime) ? start : null);
 
     const match = note.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
     if (!match) return;
@@ -110,7 +127,6 @@ export function createCarnaticAudio() {
       : Number((swaraIntervals || DEFAULT_SWARA_INTERVALS)[swara]);
     if (!Number.isFinite(interval)) return;
     const frequency = getShruthiFrequency(shruthi) * 2 ** ((interval + octaveOffset) / 12);
-    const start = audioContext.currentTime;
     const isSustained = ["flute", "violin", "nadaswaram"].includes(instrument);
     const end = start + Math.max(duration, isSustained ? 0.2 : 0.12);
     const attack = isSustained ? Math.min(0.06, (end - start) * 0.25) : 0.015;
@@ -167,13 +183,15 @@ export function createCarnaticAudio() {
       addOscillator("sawtooth", 2, 0.14);
       addOscillator("sine", 3, 0.07);
     }
-    activeVoice = { gain, nodes: oscillators };
+    activeVoices.push({ gain, nodes: oscillators, end });
   }
 
-  function playBell(shruthi, volume = 0.14) {
+  function playBell(shruthi, volume = 0.14, startTime = null) {
     const audioContext = getContext();
     if (audioContext.state === "suspended") audioContext.resume();
-    const start = audioContext.currentTime;
+    const start = Number.isFinite(startTime)
+      ? Math.max(audioContext.currentTime, startTime)
+      : audioContext.currentTime;
     const end = start + 0.42;
     const gain = audioContext.createGain();
     gain.gain.setValueAtTime(0.0001, start);

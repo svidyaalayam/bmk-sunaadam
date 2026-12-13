@@ -39,15 +39,28 @@ OWNER_KEY = UUID("83a6688e-c4d0-44d0-9db4-1ffb88297db1")
 
 class ExercisePlaybackPartValidationTests(SimpleTestCase):
     def test_notes_per_beat_accepts_values_through_eight(self):
-        for value in (1, 8):
+        for value in (0.5, 1, 1.5, 2.5, 3.5, 8):
             with self.subTest(value=value):
                 ExercisePlaybackPart(notes_per_beat=value).clean()
 
-    def test_notes_per_beat_rejects_values_outside_one_through_eight(self):
-        for value in (0, 9):
+    def test_notes_per_beat_rejects_values_outside_range_or_non_half_steps(self):
+        for value in (0, 0.3, 1.2, 2.75, 9):
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):
                     ExercisePlaybackPart(notes_per_beat=value).clean()
+
+    def test_start_notes_gap_accepts_half_step_multiples_and_rejects_others(self):
+        for value in (0, 0.5, 1, 1.5, 2.5):
+            with self.subTest(valid=value):
+                ExerciseSection(title="S1", notes="S R", start_notes_gap=value).full_clean(
+                    exclude=["exercise"],
+                )
+        for value in (-0.5, 0.25, 1.3):
+            with self.subTest(invalid=value):
+                with self.assertRaises(ValidationError):
+                    ExerciseSection(title="S1", notes="S R", start_notes_gap=value).full_clean(
+                        exclude=["exercise"],
+                    )
 
 
 class CarnaticExamAnswerTests(SimpleTestCase):

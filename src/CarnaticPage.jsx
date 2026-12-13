@@ -43,6 +43,9 @@ const FALLBACK_SESSIONS = [
   { id: "carnatic", name: "Carnatic", parentId: null, allowRagamChange: false },
   { id: "sarali", name: "Sarali swarams", parentId: "carnatic", allowRagamChange: true },
 ];
+
+const BEAT_IMAGE_NUMBERS = [0, 1, 2, 3, 4, 5, 6, 9];
+const AUDIO_SCHEDULE_AHEAD_SECONDS = 0.12;
 const FALLBACK_TALAMS = [{
   id: "adi",
   name: "Adi Talam",
@@ -165,6 +168,7 @@ export default function CarnaticPage() {
   const audioRef = useRef(null);
   const audioPositionRef = useRef(null);
   const bellPositionRef = useRef(null);
+  const [failedBeatImages, setFailedBeatImages] = useState({});
   const [microphoneStarting, setMicrophoneStarting] = useState(false);
   const [microphoneRecording, setMicrophoneRecording] = useState(false);
   const [microphoneLevel, setMicrophoneLevel] = useState(0);
@@ -891,6 +895,25 @@ export default function CarnaticPage() {
     ? recordingSettings.totalDuration
     : playbackSchedule.reduce((total, table) => total + table.duration, 0);
 
+  const scheduledAudioEvents = useMemo(
+    () => buildScheduledAudioEvents(
+      playbackSchedule,
+      activeBeatNumbers,
+      activeBeatGroups,
+      activePlaybackBpm,
+    ),
+    [playbackSchedule, activeBeatNumbers, activeBeatGroups, activePlaybackBpm],
+  );
+  const playbackSchedulerConfigRef = useRef(null);
+  playbackSchedulerConfigRef.current = {
+    scheduledAudioEvents,
+    playbackSchedule,
+    activePlaybackShruthi,
+    activeSwaraIntervals,
+    activePlaybackInstrument,
+    activeNoteVolume,
+  };
+
   useEffect(() => {
     const targetPartKey = pendingPartKeyRef.current;
     if (!targetPartKey || !currentExercise || !displaySchedule.length) return;
@@ -925,12 +948,88 @@ export default function CarnaticPage() {
   useEffect(() => {
     if (playbackState !== "playing") return undefined;
 
+    const isRecordingMode = playbackSource === "recording";
+    const audioCtx = !isRecordingMode ? audioRef.current?.getAudioContext?.() || null : null;
+    if (audioCtx?.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+
     let previous = performance.now();
+    let audioStartTime = audioCtx ? audioCtx.currentTime - playbackTimeRef.current : null;
+    const initialEvents = playbackSchedulerConfigRef.current?.scheduledAudioEvents || [];
+    let nextEventIndex = initialEvents.findIndex(
+      (event) => event.time >= playbackTimeRef.current - 0.02,
+    );
+    if (nextEventIndex < 0) nextEventIndex = initialEvents.length;
+    let lastBellKey = null;
+    let lastNoteKey = null;
+
+    const scheduleAudioUpTo = (horizonTime) => {
+      if (isRecordingMode || !audioRef.current) return;
+      const {
+        scheduledAudioEvents: events,
+        playbackSchedule: currentSchedule,
+        activePlaybackShruthi: currentShruthi,
+        activeSwaraIntervals: currentSwaraIntervals,
+        activePlaybackInstrument: currentInstrument,
+        activeNoteVolume: currentVolume,
+      } = playbackSchedulerConfigRef.current;
+      while (nextEventIndex < events.length) {
+        const event = events[nextEventIndex];
+        if (event.time > horizonTime) break;
+        nextEventIndex += 1;
+
+        const audioWhen = audioCtx ? audioStartTime + event.time : null;
+        if (
+          event.beatStart
+          && event.beatGroupStart
+          && !event.noTalam
+          && lastBellKey !== event.beatKey
+        ) {
+          lastBellKey = event.beatKey;
+          audioRef.current.playBell(currentShruthi, 0.14, audioWhen);
+        }
+
+        if (event.isContinuation) continue;
+        const noteKey = `${event.tableIndex}-${event.noteIndex}-${currentShruthi}`;
+        if (lastNoteKey === noteKey) continue;
+        lastNoteKey = noteKey;
+
+        const volume = 0.18 * (currentVolume / 100);
+        const table = currentSchedule[event.tableIndex];
+        const noteSwaraIntervals = table?.noteSwaraIntervals;
+        const sourceNoteIndex = table?.nonRepeatingNoteIndices?.length
+          ? event.sourceNoteIndex
+          : table?.repeatToCompleteTalam && noteSwaraIntervals?.length
+            ? event.noteIndex % noteSwaraIntervals.length
+            : event.noteIndex;
+
+        audioRef.current.playNote(
+          event.note,
+          currentShruthi,
+          volume,
+          noteSwaraIntervals?.[sourceNoteIndex]
+            || table?.section?.swaraIntervals
+            || currentSwaraIntervals,
+          currentInstrument,
+          event.duration,
+          0,
+          audioWhen,
+        );
+      }
+    };
+
+    if (!isRecordingMode) {
+      scheduleAudioUpTo(playbackTimeRef.current + AUDIO_SCHEDULE_AHEAD_SECONDS);
+    }
+
     const tick = (now) => {
-      const recordedAudio = playbackSource === "recording" ? recordedAudioRef.current : null;
+      const recordedAudio = isRecordingMode ? recordedAudioRef.current : null;
       const nextTime = recordedAudio
         ? recordedAudio.currentTime
-        : playbackTimeRef.current + (now - previous) / 1000;
+        : audioCtx
+          ? Math.max(0, audioCtx.currentTime - audioStartTime)
+          : playbackTimeRef.current + (now - previous) / 1000;
       const recordingEnded = Boolean(recordedAudio?.ended);
       const rangeEnded = recordedAudio
         && playbackRangeEndRef.current !== null
@@ -967,6 +1066,13 @@ export default function CarnaticPage() {
           setPlaybackTime(loopedTime);
           audioPositionRef.current = null;
           bellPositionRef.current = null;
+          if (!isRecordingMode) {
+            if (audioCtx) audioStartTime = audioCtx.currentTime - loopedTime;
+            nextEventIndex = 0;
+            lastBellKey = null;
+            lastNoteKey = null;
+            scheduleAudioUpTo(loopedTime + AUDIO_SCHEDULE_AHEAD_SECONDS);
+          }
           animationRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -977,6 +1083,9 @@ export default function CarnaticPage() {
         animationRef.current = null;
         return;
       }
+      if (!isRecordingMode) {
+        scheduleAudioUpTo(nextTime + AUDIO_SCHEDULE_AHEAD_SECONDS);
+      }
       playbackTimeRef.current = nextTime;
       setPlaybackTime(nextTime);
       animationRef.current = requestAnimationFrame(tick);
@@ -986,6 +1095,9 @@ export default function CarnaticPage() {
     return () => {
       if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
+      if (!isRecordingMode) {
+        audioRef.current?.stop();
+      }
     };
   }, [playbackState, totalDuration, playInLoop, playbackSource]);
 
@@ -1048,6 +1160,7 @@ export default function CarnaticPage() {
       return;
     }
     if (playbackState === "counting") return;
+    if (playbackSource !== "recording") return;
 
     const position = getPlaybackNotePosition(
       playbackSchedule,
@@ -1112,7 +1225,7 @@ export default function CarnaticPage() {
   async function playPlayback() {
     if (!user || !currentExercise || totalDuration <= 0) return;
     if (user?.role === "student" && !currentExercise.hasAccess) return;
-    audioRef.current?.resume?.();
+    await audioRef.current?.resume?.();
     if (playbackState === "paused") {
       setPlaybackState("playing");
       return;
@@ -3751,19 +3864,30 @@ export default function CarnaticPage() {
               <span className="beat-count">
                 {Number.isFinite(currentBeatCount) ? currentBeatCount : "—"}
               </span>
-              {Number.isFinite(currentBeatImageNumber) && (
-                <img
-                  key={currentBeatImageNumber}
-                  src={`/beat-images/beat-${currentBeatImageNumber}.jpeg`}
-                  alt={`Beat ${currentBeatImageNumber}`}
-                  onError={(event) => {
-                    event.currentTarget.hidden = true;
-                  }}
-                  onLoad={(event) => {
-                    event.currentTarget.hidden = false;
-                  }}
-                />
-              )}
+              {BEAT_IMAGE_NUMBERS.map((imageNumber) => {
+                const isActive = currentBeatImageNumber === imageNumber && !failedBeatImages[imageNumber];
+                return (
+                  <img
+                    key={imageNumber}
+                    src={`/beat-images/beat-${imageNumber}.jpeg`}
+                    alt={`Beat ${imageNumber}`}
+                    style={{ display: isActive ? undefined : "none" }}
+                    onError={() => {
+                      setFailedBeatImages((previous) => (
+                        previous[imageNumber] ? previous : { ...previous, [imageNumber]: true }
+                      ));
+                    }}
+                    onLoad={() => {
+                      setFailedBeatImages((previous) => {
+                        if (!previous[imageNumber]) return previous;
+                        const next = { ...previous };
+                        delete next[imageNumber];
+                        return next;
+                      });
+                    }}
+                  />
+                );
+              })}
             </div>
             {microphoneRecording && (
               <div
@@ -4047,7 +4171,7 @@ function getExercisePartOptions(exercise) {
       const key = String(step.id ?? `step-${index}`);
       if (seen.has(key)) return;
       seen.add(key);
-      const npb = Math.max(1, step.notesPerBeat || 1);
+      const npb = Math.max(0.5, Number(step.notesPerBeat || 1));
       const unit = npb === 1 ? "note/beat" : "notes/beat";
       const name = (step.name || "").trim() || `Part ${index + 1}`;
       parts.push({ partKey: key, partLabel: `${name} · ${npb} ${unit}` });
@@ -4357,7 +4481,7 @@ function Exercise({
         <div className="exclude-bulk-controls" role="group" aria-label="Bulk table exclusion">
           {[...new Set(tableSchedule
             .map((table) => table.notesPerBeat)
-            .filter((notesPerBeat) => Number.isInteger(notesPerBeat) && notesPerBeat >= 1 && notesPerBeat <= 4))]
+            .filter((notesPerBeat) => Number.isFinite(notesPerBeat) && notesPerBeat >= 0.5 && notesPerBeat <= 8 && Math.round(notesPerBeat * 2) === notesPerBeat * 2))]
             .sort((a, b) => a - b)
             .map((notesPerBeat) => (
               <label
@@ -4419,6 +4543,137 @@ function ordinal(number) {
   return `${number}${suffix}`;
 }
 
+function getTableDisplayRows(table) {
+  const {
+    notes,
+    displayNotes = notes,
+    notesPerBeat,
+    beats,
+    cyclesPerRow,
+    repeatToCompleteTalam = true,
+    completeTalamWithEmptyNotes = false,
+    noTalam = false,
+    displayNonRepeatingNoteIndices = table.nonRepeatingNoteIndices || [],
+  } = table;
+  return noTalam
+    ? buildSectionRows(displayNotes)
+    : buildTalamRows(
+      displayNotes,
+      beats,
+      notesPerBeat,
+      cyclesPerRow,
+      repeatToCompleteTalam,
+      completeTalamWithEmptyNotes,
+      displayNonRepeatingNoteIndices,
+    );
+}
+
+function getDisplayPositionForTableNote(table, displayRows, noteIndex) {
+  const playbackNotes = table.notes || [];
+  const displayNotes = table.displayNotes || playbackNotes;
+  const audioToDisplay = table.audioToDisplayNoteIndices || [];
+  const displayNoteIndex = noteIndex < playbackNotes.length
+    ? (audioToDisplay[noteIndex] ?? noteIndex)
+    : displayNotes.length + noteIndex - playbackNotes.length;
+  return getTableNotePositionAtIndex(displayRows, displayNoteIndex);
+}
+
+function buildScheduledAudioEvents(tableSchedule, beatNumbers, beatGroups, defaultBpm = 60) {
+  const events = [];
+  for (let tableIndex = 0; tableIndex < tableSchedule.length; tableIndex += 1) {
+    const table = tableSchedule[tableIndex];
+    const {
+      notes,
+      notesPerBeat,
+      beats,
+      cyclesPerRow,
+      tableStartTime,
+      duration: tableDuration,
+      repeatToCompleteTalam = true,
+      completeTalamWithEmptyNotes = false,
+      noTalam = false,
+      bpm = defaultBpm,
+    } = table;
+    const rows = noTalam
+      ? buildSectionRows(notes)
+      : buildTalamRows(
+        notes,
+        beats,
+        notesPerBeat,
+        cyclesPerRow,
+        repeatToCompleteTalam,
+        completeTalamWithEmptyNotes,
+        table.nonRepeatingNoteIndices || [],
+      );
+    const displayRows = getTableDisplayRows(table);
+    const secondsPerBeat = 60 / bpm;
+    const secondsPerUnit = secondsPerBeat / notesPerBeat / 4;
+    const allNotes = rows.flat(2);
+    let elapsedUnits = 0;
+    let noteIndex = 0;
+    let prevCellKey = null;
+
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      for (let beatIndex = 0; beatIndex < rows[rowIndex].length; beatIndex += 1) {
+        const cell = rows[rowIndex][beatIndex];
+        for (let noteIndexInCell = 0; noteIndexInCell < cell.length; noteIndexInCell += 1) {
+          const note = cell[noteIndexInCell];
+          const units = noteDurationUnits(note);
+          const noteStartTime = tableStartTime + elapsedUnits * secondsPerUnit;
+          if (noteStartTime >= tableStartTime + tableDuration) break;
+
+          const displayPos = getDisplayPositionForTableNote(table, displayRows, noteIndex);
+          const activeRowIndex = displayPos?.rowIndex ?? rowIndex;
+          const activeBeatIndex = displayPos?.beatIndex ?? beatIndex;
+          const cellKey = `${tableIndex}-${activeRowIndex}-${activeBeatIndex}`;
+          const beatStart = !noTalam && cellKey !== prevCellKey;
+          prevCellKey = cellKey;
+
+          const isContinuation = note.startsWith(";");
+          let durationUnits = units;
+          if (!isContinuation) {
+            let continuationIndex = noteIndex + 1;
+            while (
+              continuationIndex < allNotes.length
+              && allNotes[continuationIndex].startsWith(";")
+            ) {
+              durationUnits += noteDurationUnits(allNotes[continuationIndex]);
+              continuationIndex += 1;
+            }
+          }
+
+          events.push({
+            time: noteStartTime,
+            tableIndex,
+            note,
+            noteIndex,
+            duration: (secondsPerBeat / notesPerBeat) * durationUnits / 4,
+            beatStart,
+            beatGroupStart: !noTalam && isBeatGroupStart(
+              activeBeatIndex,
+              beats,
+              beatGroups,
+            ),
+            noTalam,
+            sourceNoteIndex: getSourceNoteIndex(
+              noteIndex,
+              notes,
+              table.nonRepeatingNoteIndices || [],
+              repeatToCompleteTalam,
+            ),
+            isContinuation,
+            beatKey: cellKey,
+          });
+
+          elapsedUnits += units;
+          noteIndex += 1;
+        }
+      }
+    }
+  }
+  return events;
+}
+
 function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbackTime, defaultBpm = 60) {
   for (let tableIndex = 0; tableIndex < tableSchedule.length; tableIndex += 1) {
     const table = tableSchedule[tableIndex];
@@ -4447,14 +4702,6 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
       );
     if (playbackTime >= tableStartTime && playbackTime < tableStartTime + tableDuration) {
       const secondsPerBeat = 60 / bpm;
-      const talamPosition = noTalam
-        ? null
-        : getTalamBeatPosition(
-          getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime),
-          beats,
-          beatNumbers,
-          bpm,
-        );
       const current = getTableNotePosition(
         rows,
         playbackTime - tableStartTime,
@@ -4462,17 +4709,26 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
         notesPerBeat,
       );
       if (!current) return null;
+      const displayRows = getTableDisplayRows(table);
+      const displayPos = getDisplayPositionForTableNote(table, displayRows, current.noteIndex);
+      const activeRowIndex = displayPos?.rowIndex ?? current.rowIndex;
+      const activeBeatIndex = displayPos?.beatIndex ?? current.beatIndex;
+      const beatInCycle = activeBeatIndex % beats;
+      const rawBeatNumber = beatNumbers.length
+        ? beatNumbers[beatInCycle % beatNumbers.length]
+        : beatInCycle;
+      const parsedBeatNumber = Number(rawBeatNumber);
       return {
         tableIndex,
         note: current.note,
         noteIndex: current.noteIndex,
-        beatNumber: talamPosition?.beatNumber ?? null,
-        beatCount: talamPosition?.beatCount ?? null,
+        beatNumber: noTalam || !Number.isFinite(parsedBeatNumber) ? null : parsedBeatNumber,
+        beatCount: noTalam ? null : beatInCycle + 1,
         duration: (secondsPerBeat / notesPerBeat)
           * current.durationUnits / 4,
-        beatStart: !noTalam && current.noteIndexInCell === 0,
+        beatStart: !noTalam && (displayPos ? displayPos.noteIndexInCell === 0 : current.noteIndexInCell === 0),
         beatGroupStart: !noTalam && isBeatGroupStart(
-          talamPosition?.beatIndex ?? current.beatIndex,
+          activeBeatIndex,
           beats,
           beatGroups,
         ),
@@ -4484,7 +4740,7 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
           repeatToCompleteTalam,
         ),
         isContinuation: current.note.startsWith(";"),
-        beatKey: `${tableIndex}-${talamPosition?.beatIndex ?? `${current.rowIndex}-${current.beatIndex}`}`,
+        beatKey: `${tableIndex}-${activeRowIndex}-${activeBeatIndex}`,
       };
     }
   }
@@ -4510,9 +4766,47 @@ function getPlaybackBeatProgress(tableSchedule, playbackTime, bpm) {
   if (!table) return 0;
   if (table.noTalam) return 0;
   const activeBpm = table.bpm || bpm;
-  const beatDuration = 60 / activeBpm;
-  const talamTime = getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime);
-  return (talamTime % beatDuration) / beatDuration;
+  const secondsPerBeat = 60 / activeBpm;
+  const secondsPerUnit = secondsPerBeat / table.notesPerBeat / 4;
+  const rows = buildTalamRows(
+    table.notes,
+    table.beats,
+    table.notesPerBeat,
+    table.cyclesPerRow,
+    table.repeatToCompleteTalam ?? true,
+    table.completeTalamWithEmptyNotes ?? false,
+    table.nonRepeatingNoteIndices || [],
+  );
+  const displayRows = getTableDisplayRows(table);
+  const localTime = Math.max(0, playbackTime - table.tableStartTime);
+  const current = getTableNotePosition(rows, localTime, secondsPerBeat, table.notesPerBeat);
+  if (!current) return (localTime % secondsPerBeat) / secondsPerBeat;
+
+  const currentDisplayPos = getDisplayPositionForTableNote(table, displayRows, current.noteIndex);
+  if (!currentDisplayPos) return (localTime % secondsPerBeat) / secondsPerBeat;
+  const targetCellKey = `${currentDisplayPos.rowIndex}-${currentDisplayPos.beatIndex}`;
+
+  const allNotes = rows.flat(2);
+  let elapsedUnits = 0;
+  let cellStartTime = null;
+  let cellEndTime = null;
+  for (let noteIndex = 0; noteIndex < allNotes.length; noteIndex += 1) {
+    const units = noteDurationUnits(allNotes[noteIndex]);
+    const displayPos = getDisplayPositionForTableNote(table, displayRows, noteIndex);
+    const cellKey = displayPos ? `${displayPos.rowIndex}-${displayPos.beatIndex}` : null;
+    if (cellKey === targetCellKey) {
+      if (cellStartTime === null) cellStartTime = elapsedUnits * secondsPerUnit;
+      cellEndTime = (elapsedUnits + units) * secondsPerUnit;
+    } else if (cellStartTime !== null) {
+      break;
+    }
+    elapsedUnits += units;
+  }
+
+  if (cellStartTime === null || cellEndTime === null || cellEndTime <= cellStartTime) {
+    return (localTime % secondsPerBeat) / secondsPerBeat;
+  }
+  return Math.max(0, Math.min(1, (localTime - cellStartTime) / (cellEndTime - cellStartTime)));
 }
 
 function getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime) {
@@ -4733,7 +5027,6 @@ function NoteTable({
         nonRepeatingNoteIndices,
       )
     : [];
-  const noteTotal = rows.reduce((total, row) => total + row.flat().length, 0);
   const activeCellRef = useRef(null);
   const secondsPerBeat = 60 / bpm;
   const repeatedDuration = tableDuration + repeatDuration * (repeatCount - 1);
@@ -4794,20 +5087,16 @@ function NoteTable({
       block: "center",
       inline: "nearest",
     });
-  }, [hasPlaybackPosition, currentRowIndex, currentBeatIndex]);
+  }, [hasPlaybackPosition, currentRowIndex]);
 
   return (
-    <section className={`note-table-section ${noTalam ? "no-talam-table" : ""} ${tableIsActive ? "table-playing" : ""} ${isExcluded ? "table-section-excluded" : ""} notes-per-beat-${notesPerBeat} talam-beats-${beats} ${isWideTalam ? "wide-talam" : ""} ${isVeryWideTalam ? "very-wide-talam" : ""}`}>
+    <section className={`note-table-section ${noTalam ? "no-talam-table" : ""} ${tableIsActive ? "table-playing" : ""} ${isExcluded ? "table-section-excluded" : ""} notes-per-beat-${String(notesPerBeat).replace(".", "-")} notes-per-beat-${Math.min(4, Math.ceil(notesPerBeat))} talam-beats-${beats} ${isWideTalam ? "wide-talam" : ""} ${isVeryWideTalam ? "very-wide-talam" : ""}`}>
       <div className="table-title">
-        {!noTalam && (
+        {!noTalam && repeatCount > 1 && (
           <div className="table-title-meta">
-            <h3>{notesPerBeat} note{notesPerBeat > 1 ? "s" : ""} per beat</h3>
-            <span>{noteTotal} notes · {rows.length} row{rows.length > 1 ? "s" : ""}</span>
-            {repeatCount > 1 && (
-              <span className="repeat-status">
-                {currentRepeat ? `Playing ${ordinal(currentRepeat)} time` : `Repeats ${repeatCount} times`}
-              </span>
-            )}
+            <span className="repeat-status">
+              {currentRepeat ? `Playing ${ordinal(currentRepeat)} time` : `Repeats ${repeatCount} times`}
+            </span>
           </div>
         )}
         {tableLevelComments.length > 0 && (

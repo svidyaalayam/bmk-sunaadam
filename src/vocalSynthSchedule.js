@@ -28,7 +28,7 @@ export function scheduleToCompositionJson({
     const rawLyrics = table.displayLyrics?.length ? table.displayLyrics : table.lyrics || [];
     const alignedLyrics = alignLyricsToNotes(rawNotes, rawLyrics);
     const noTalam = Boolean(table.noTalam);
-    const notesPerBeat = noTalam ? 1 : Math.max(1, Number(table.notesPerBeat || 1));
+    const notesPerBeat = noTalam ? 1 : Math.max(0.5, Number(table.notesPerBeat || 1));
     const repeatToCompleteTalam = table.repeatToCompleteTalam ?? true;
     const completeTalamWithEmptyNotes = table.completeTalamWithEmptyNotes ?? false;
     const nonRepeatingNoteIndices =

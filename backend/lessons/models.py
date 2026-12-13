@@ -1,9 +1,30 @@
+from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Lower
 from django.conf import settings
 from django.utils import timezone
 from django.db.models import Q
+
+
+def validate_half_step_multiple(value):
+    """Ensure a numeric field is a non-negative multiple of 0.5."""
+    if value is None:
+        return
+    try:
+        dec = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValidationError("Enter a valid number in multiples of 0.5.") from exc
+    if dec < 0 or (dec * 2) % 1 != 0:
+        raise ValidationError("Value must be a multiple of 0.5 (for example: 0.5, 1, 1.5, 2).")
+
+
+def format_half_step_number(value):
+    """Serialize Decimal/numeric half-step values cleanly as int (when whole) or float."""
+    if value is None:
+        return 0
+    num = float(value)
+    return int(num) if num.is_integer() else num
 
 
 class Session(models.Model):
@@ -210,7 +231,7 @@ class Exercise(models.Model):
                         "id": f"part-step-{part.step_number}",
                         "name": part.name,
                         "sectionIds": [],
-                        "notesPerBeat": part.notes_per_beat,
+                        "notesPerBeat": format_half_step_number(part.notes_per_beat),
                         "repeatCount": part.repeat_count,
                         "position": part.step_number,
                     },
@@ -276,9 +297,12 @@ class ExerciseSection(models.Model):
         default=False,
         help_text="Display each note in its own column and play this section without Talam beats.",
     )
-    start_notes_gap = models.PositiveSmallIntegerField(
-        default=0,
-        help_text="Number of note counts to wait before this section starts. Repeats omit this gap.",
+    start_notes_gap = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        default=Decimal("0.0"),
+        validators=[validate_half_step_multiple],
+        help_text="Number of note counts to wait before this section starts (multiples of 0.5). Repeats omit this gap.",
     )
     notes = models.TextField()
     lyrics = models.TextField(blank=True, default="")
@@ -298,7 +322,7 @@ class ExerciseSection(models.Model):
             "ragamId": self.ragam_id,
             "ragamName": self.ragam.name if self.ragam_id else "",
             "noTalam": self.no_talam,
-            "startNotesGap": self.start_notes_gap,
+            "startNotesGap": format_half_step_number(self.start_notes_gap),
             "swaraIntervals": (
                 self.ragam.melakarta.swara_intervals if self.ragam_id else None
             ),
@@ -322,7 +346,12 @@ class ExercisePlaybackStep(models.Model):
         related_name="playback_steps",
         blank=True,
     )
-    notes_per_beat = models.PositiveSmallIntegerField(default=1)
+    notes_per_beat = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        default=Decimal("1.0"),
+        validators=[validate_half_step_multiple],
+    )
     repeat_count = models.PositiveSmallIntegerField(default=1)
     position = models.PositiveIntegerField(default=0)
 
@@ -330,12 +359,14 @@ class ExercisePlaybackStep(models.Model):
         ordering = ["position", "id"]
 
     def __str__(self):
-        return f"{self.exercise.title} · {self.section.title} · {self.notes_per_beat} per beat"
+        return f"{self.exercise.title} · {self.section.title} · {format_half_step_number(self.notes_per_beat)} per beat"
 
     def clean(self):
         super().clean()
-        if self.notes_per_beat not in {1, 2, 3, 4}:
-            raise ValidationError({"notes_per_beat": "Choose 1, 2, 3 or 4 notes per beat."})
+        validate_half_step_multiple(self.notes_per_beat)
+        npb = Decimal(str(self.notes_per_beat))
+        if npb < Decimal("0.5") or npb > Decimal("8.0"):
+            raise ValidationError({"notes_per_beat": "Choose between 0.5 and 8 notes per beat in multiples of 0.5."})
         if self.repeat_count < 1:
             raise ValidationError({"repeat_count": "Repeat count must be at least 1."})
         if self.section_id and self.exercise_id and self.section.exercise_id != self.exercise_id:
@@ -348,7 +379,7 @@ class ExercisePlaybackStep(models.Model):
             "sectionIds": list(self.sections.values_list("id", flat=True)) or (
                 [self.section_id] if self.section_id else []
             ),
-            "notesPerBeat": self.notes_per_beat,
+            "notesPerBeat": format_half_step_number(self.notes_per_beat),
             "repeatCount": self.repeat_count,
             "position": self.position,
         }
@@ -361,7 +392,12 @@ class ExercisePlaybackPart(models.Model):
     position = models.PositiveIntegerField(default=0)
     section = models.ForeignKey(ExerciseSection, on_delete=models.CASCADE)
     section_order = models.JSONField(default=list, blank=True)
-    notes_per_beat = models.PositiveSmallIntegerField(default=1)
+    notes_per_beat = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        default=Decimal("1.0"),
+        validators=[validate_half_step_multiple],
+    )
     repeat_count = models.PositiveSmallIntegerField(default=1)
 
     class Meta:
@@ -372,8 +408,10 @@ class ExercisePlaybackPart(models.Model):
 
     def clean(self):
         super().clean()
-        if not 1 <= self.notes_per_beat <= 8:
-            raise ValidationError({"notes_per_beat": "Choose between 1 and 8 notes per beat."})
+        validate_half_step_multiple(self.notes_per_beat)
+        npb = Decimal(str(self.notes_per_beat))
+        if npb < Decimal("0.5") or npb > Decimal("8.0"):
+            raise ValidationError({"notes_per_beat": "Choose between 0.5 and 8 notes per beat in multiples of 0.5."})
         if self.repeat_count < 1:
             raise ValidationError({"repeat_count": "Repeat count must be at least 1."})
         if self.section_id and self.exercise_id and self.section.exercise_id != self.exercise_id:

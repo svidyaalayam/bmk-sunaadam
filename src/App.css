@@ -2081,6 +2081,7 @@ button:disabled {
 }
 
 .exclude-table-toggle {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
