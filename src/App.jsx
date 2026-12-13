@@ -92,7 +92,7 @@ export default function App() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/shruthi">Shruthi tuner</a>
         <a href="/carnatic">Carnatic notes</a>
-        {!loading && user && <a href="/quiz">Quiz</a>}
+        {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>

@@ -653,7 +653,7 @@ export default function QuizPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/carnatic">Carnatic notes</a>
           <a href="/shruthi">Shruthi tuner</a>
-          <span aria-current="page">Quiz</span>
+          <span aria-current="page">Quiz &amp; Exams</span>
           <a href="/about">About &amp; guide</a>
           <AccountMenu />
         </nav>
@@ -668,7 +668,7 @@ export default function QuizPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/carnatic">Carnatic notes</a>
           <a href="/shruthi">Shruthi tuner</a>
-          <span aria-current="page">Quiz</span>
+          <span aria-current="page">Quiz &amp; Exams</span>
           <a href="/about">About &amp; guide</a>
           <AccountMenu />
         </nav>
@@ -685,15 +685,15 @@ export default function QuizPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/carnatic">Carnatic notes</a>
         <a href="/shruthi">Shruthi tuner</a>
-        <span aria-current="page">Quiz</span>
+        <span aria-current="page">Quiz &amp; Exams</span>
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
 
       <header className="heading">
         <p className="eyebrow">MUSICAL GAMES</p>
-        <h1>Quiz</h1>
-        <p className="lede">Listen carefully, identify what you hear, and earn marks as you learn.</p>
+        <h1>Quiz &amp; Exams</h1>
+        <p className="lede">Play musical quizzes or practice Carnatic exam syllabi and model papers.</p>
       </header>
 
       <section className="quiz-settings" aria-label="Quiz sound settings">
@@ -790,6 +790,14 @@ export default function QuizPage() {
                     : "Start Ragam quiz"}
             </span>
           </button>
+          <a className="quiz-game-card" href="/quiz/exams">
+            <span className="quiz-game-number">04</span>
+            <span className="quiz-game-title">Carnatic Exams</span>
+            <span className="quiz-game-description">
+              Explore board exam syllabi, practice topics, and answer model-paper questions.
+            </span>
+            <span className="quiz-game-action">Browse exams</span>
+          </a>
           {ragamError && (
             <div className="quiz-error quiz-ragam-error" role="alert">
               <span>Could not load Ragams: {ragamError}</span>

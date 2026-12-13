@@ -16,6 +16,8 @@ docker compose up -d --build
 Open:
 
 - http://localhost:5174/ — Carnatic notes
+- http://localhost:5174/quiz/ — Quiz & Exams
+- http://localhost:5174/quiz/exams — Carnatic exam syllabi and practice
 - http://localhost:5174/admin/ — Django Admin
 - http://localhost:8002/api/curriculum/ — Django API
 
@@ -30,6 +32,13 @@ PostgreSQL. Manage them from Django Admin:
 - Create child sessions by selecting a parent session.
 - Create Talams with their beat count.
 - Create exercises and link each one to a session and Talam.
+
+Manage Carnatic exam content in **Django Admin → Carnatic exam boards**. Add a
+board, then its levels, syllabus topics, and model papers. Add questions to
+topics or papers; multiple-choice questions require a JSON list of at least two
+choices and a correct answer matching one of them. Publish boards, levels,
+topics, papers, and questions by leaving them active. Signed-in users can browse
+the published content from **Quiz & Exams → Carnatic Exams**.
 
 When running the frontend with Vite on port 5173, its API proxy defaults to
 `http://localhost:8002`, the backend port published by Docker Compose. Override

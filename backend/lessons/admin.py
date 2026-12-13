@@ -16,6 +16,11 @@ from .models import (
     ExercisePlaybackPart,
     ExerciseSection,
     ClassHomework,
+    CarnaticExamBoard,
+    CarnaticExamLevel,
+    CarnaticExamPaper,
+    CarnaticExamQuestion,
+    CarnaticExamTopic,
     HomeworkCompletion,
     Lesson,
     Melakarta,
@@ -523,3 +528,91 @@ class TermsAndConditionAdmin(admin.ModelAdmin):
     list_editable = ("is_active", "position")
     list_filter = ("is_active",)
     search_fields = ("title", "content")
+
+
+class CarnaticExamLevelInline(admin.TabularInline):
+    model = CarnaticExamLevel
+    extra = 0
+    show_change_link = True
+
+
+class CarnaticExamTopicInline(admin.TabularInline):
+    model = CarnaticExamTopic
+    extra = 0
+    show_change_link = True
+
+
+class CarnaticExamPaperInline(admin.TabularInline):
+    model = CarnaticExamPaper
+    extra = 0
+    show_change_link = True
+
+
+class CarnaticExamQuestionInline(admin.TabularInline):
+    model = CarnaticExamQuestion
+    fields = (
+        "question_type",
+        "prompt",
+        "options",
+        "correct_answer",
+        "explanation",
+        "position",
+        "is_active",
+    )
+    extra = 0
+
+
+class CarnaticExamTopicQuestionInline(CarnaticExamQuestionInline):
+    fk_name = "topic"
+
+
+class CarnaticExamPaperQuestionInline(CarnaticExamQuestionInline):
+    fk_name = "paper"
+
+
+@admin.register(CarnaticExamBoard)
+class CarnaticExamBoardAdmin(admin.ModelAdmin):
+    list_display = ("name", "short_name", "position", "is_active")
+    list_editable = ("position", "is_active")
+    list_filter = ("is_active",)
+    search_fields = ("name", "short_name", "description")
+    inlines = (CarnaticExamLevelInline,)
+    ordering = ("position", "name")
+
+
+@admin.register(CarnaticExamLevel)
+class CarnaticExamLevelAdmin(admin.ModelAdmin):
+    list_display = ("name", "board", "position", "is_active")
+    list_filter = ("board", "is_active")
+    search_fields = ("name", "board__name", "board__short_name")
+    autocomplete_fields = ("board",)
+    inlines = (CarnaticExamTopicInline, CarnaticExamPaperInline)
+    ordering = ("board", "position", "name")
+
+
+@admin.register(CarnaticExamTopic)
+class CarnaticExamTopicAdmin(admin.ModelAdmin):
+    list_display = ("title", "level", "position", "is_active")
+    list_filter = ("level__board", "level", "is_active")
+    search_fields = ("title", "level__name", "level__board__name")
+    autocomplete_fields = ("level",)
+    inlines = (CarnaticExamTopicQuestionInline,)
+    ordering = ("level", "position", "title")
+
+
+@admin.register(CarnaticExamPaper)
+class CarnaticExamPaperAdmin(admin.ModelAdmin):
+    list_display = ("title", "level", "year", "duration_minutes", "position", "is_active")
+    list_filter = ("level__board", "level", "is_active")
+    search_fields = ("title", "year", "level__name", "level__board__name")
+    autocomplete_fields = ("level",)
+    inlines = (CarnaticExamPaperQuestionInline,)
+    ordering = ("level", "position", "title")
+
+
+@admin.register(CarnaticExamQuestion)
+class CarnaticExamQuestionAdmin(admin.ModelAdmin):
+    list_display = ("prompt", "question_type", "topic", "paper", "position", "is_active")
+    list_filter = ("question_type", "is_active", "topic__level__board", "paper__level__board")
+    search_fields = ("prompt", "correct_answer", "topic__title", "paper__title")
+    autocomplete_fields = ("topic", "paper")

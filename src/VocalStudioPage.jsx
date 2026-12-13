@@ -166,7 +166,7 @@ export default function VocalStudioPage() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="/carnatic">Carnatic notes</a>
           <a href="/shruthi">Shruthi tuner</a>
-          {!loading && user && <a href="/quiz">Quiz</a>}
+          {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
           <a href="/about">About &amp; guide</a>
           <AccountMenu />
         </nav>
@@ -187,7 +187,7 @@ export default function VocalStudioPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/carnatic">Carnatic notes</a>
         <a href="/shruthi">Shruthi tuner</a>
-        {!loading && user && <a href="/quiz">Quiz</a>}
+        {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
         <span aria-current="page">Vocal synth</span>
         <a href="/about">About &amp; guide</a>
         <AccountMenu />

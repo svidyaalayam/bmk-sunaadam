@@ -5,12 +5,17 @@ from uuid import UUID
 from django.contrib.auth import get_user_model, logout
 from .authentication import _inactive_account_message, enforce_account_active
 from django.db import transaction
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F, Prefetch, Q, Sum
 from django.http import FileResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import (
+    CarnaticExamBoard,
+    CarnaticExamLevel,
+    CarnaticExamPaper,
+    CarnaticExamQuestion,
+    CarnaticExamTopic,
     ClassHomework,
     Exercise,
     HomeworkCompletion,
@@ -272,6 +277,136 @@ def curriculum(request):
             "exercises": exercises_payload,
         }
     )
+
+
+def carnatic_exam_catalog(request):
+    if request.method != "GET":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to access Carnatic exams."}, status=401)
+
+    active_questions = CarnaticExamQuestion.objects.filter(is_active=True)
+    topics = CarnaticExamTopic.objects.filter(is_active=True).prefetch_related(
+        Prefetch("questions", queryset=active_questions, to_attr="active_questions"),
+    )
+    papers = CarnaticExamPaper.objects.filter(is_active=True).prefetch_related(
+        Prefetch("questions", queryset=active_questions, to_attr="active_questions"),
+    )
+    levels = CarnaticExamLevel.objects.filter(is_active=True).prefetch_related(
+        Prefetch("topics", queryset=topics),
+        Prefetch("papers", queryset=papers),
+    )
+    boards = CarnaticExamBoard.objects.filter(is_active=True).prefetch_related(
+        Prefetch("levels", queryset=levels),
+    )
+
+    return JsonResponse({
+        "boards": [
+            {
+                "id": board.id,
+                "name": board.name,
+                "shortName": board.short_name,
+                "description": board.description,
+                "levels": [
+                    {
+                        "id": level.id,
+                        "name": level.name,
+                        "description": level.description,
+                        "topics": [
+                            {
+                                "id": topic.id,
+                                "title": topic.title,
+                                "description": topic.description,
+                                "questionCount": len(topic.active_questions),
+                            }
+                            for topic in level.topics.all()
+                        ],
+                        "papers": [
+                            {
+                                "id": paper.id,
+                                "title": paper.title,
+                                "year": paper.year,
+                                "instructions": paper.instructions,
+                                "durationMinutes": paper.duration_minutes,
+                                "questionCount": len(paper.active_questions),
+                            }
+                            for paper in level.papers.all()
+                        ],
+                    }
+                    for level in board.levels.all()
+                ],
+            }
+            for board in boards
+        ],
+    })
+
+
+def _active_exam_questions():
+    return CarnaticExamQuestion.objects.filter(is_active=True).filter(
+        Q(
+            topic__is_active=True,
+            topic__level__is_active=True,
+            topic__level__board__is_active=True,
+        )
+        | Q(
+            paper__is_active=True,
+            paper__level__is_active=True,
+            paper__level__board__is_active=True,
+        )
+    )
+
+
+def carnatic_exam_questions(request):
+    if request.method != "GET":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to access Carnatic exams."}, status=401)
+
+    topic_id = request.GET.get("topicId")
+    paper_id = request.GET.get("paperId")
+    if bool(topic_id) == bool(paper_id):
+        return JsonResponse({"error": "Specify one syllabus topic or model paper."}, status=400)
+    try:
+        parent_id = int(topic_id or paper_id)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Invalid topic or paper id."}, status=400)
+
+    questions = _active_exam_questions()
+    questions = questions.filter(topic_id=parent_id) if topic_id else questions.filter(paper_id=parent_id)
+    question_list = [
+        {
+            "id": question.id,
+            "type": question.question_type,
+            "prompt": question.prompt,
+            "options": question.options if question.question_type == CarnaticExamQuestion.QuestionType.MULTIPLE_CHOICE else [],
+            "position": question.position,
+        }
+        for question in questions.order_by("position", "id")
+    ]
+    return JsonResponse({"questions": question_list})
+
+
+def answer_carnatic_exam_question(request, question_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to access Carnatic exams."}, status=401)
+
+    try:
+        payload = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"error": "Invalid JSON request."}, status=400)
+    if not isinstance(payload, dict) or not isinstance(payload.get("answer"), str):
+        return JsonResponse({"error": "Answer must be provided as text."}, status=400)
+
+    question = _active_exam_questions().filter(id=question_id).first()
+    if question is None:
+        return JsonResponse({"error": "Question not found."}, status=404)
+    return JsonResponse({
+        "correct": question.answer_is_correct(payload["answer"]),
+        "correctAnswer": question.correct_answer,
+        "explanation": question.explanation,
+    })
 
 
 def validate_recording_settings(settings_payload):

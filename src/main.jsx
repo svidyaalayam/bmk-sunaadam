@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import AboutPage from "./AboutPage";
 import CarnaticPage from "./CarnaticPage";
+import CarnaticExamsPage from "./CarnaticExamsPage";
 import QuizPage from "./QuizPage";
 import ShruthiPage from "./ShruthiPage";
 import VocalStudioPage from "./VocalStudioPage";
@@ -12,15 +13,17 @@ import "./index.css";
 const Page =
   window.location.pathname === "/about"
     ? AboutPage
-    : window.location.pathname === "/quiz"
-      ? QuizPage
-      : window.location.pathname === "/shruthi"
-        ? ShruthiPage
-        : window.location.pathname === "/midi"
-          ? App
-          : window.location.pathname === "/vocal-studio"
-            ? VocalStudioPage
-            : CarnaticPage;
+    : window.location.pathname === "/quiz/exams"
+      ? CarnaticExamsPage
+      : window.location.pathname === "/quiz"
+        ? QuizPage
+        : window.location.pathname === "/shruthi"
+          ? ShruthiPage
+          : window.location.pathname === "/midi"
+            ? App
+            : window.location.pathname === "/vocal-studio"
+              ? VocalStudioPage
+              : CarnaticPage;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

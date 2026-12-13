@@ -149,7 +149,7 @@ export default function AboutPage() {
       <nav className="top-nav" aria-label="Main navigation">
         <a href="/shruthi">Shruthi tuner</a>
         <a href="/carnatic">Carnatic notes</a>
-        {!loading && user && <a href="/quiz">Quiz</a>}
+        {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
         <span aria-current="page">About &amp; guide</span>
         <AccountMenu />
       </nav>

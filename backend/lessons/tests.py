@@ -15,6 +15,10 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from .models import (
     ClassHomework,
+    CarnaticExamBoard,
+    CarnaticExamLevel,
+    CarnaticExamQuestion,
+    CarnaticExamTopic,
     Exercise,
     ExercisePlaybackPart,
     ExerciseSection,
@@ -44,6 +48,71 @@ class ExercisePlaybackPartValidationTests(SimpleTestCase):
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):
                     ExercisePlaybackPart(notes_per_beat=value).clean()
+
+
+class CarnaticExamAnswerTests(SimpleTestCase):
+    def test_answers_are_compared_without_case_or_extra_whitespace(self):
+        question = CarnaticExamQuestion(
+            question_type=CarnaticExamQuestion.QuestionType.SHORT_ANSWER,
+            correct_answer="Mayamalavagowla",
+        )
+
+        self.assertTrue(question.answer_is_correct("  mayamalavagowla  "))
+        self.assertFalse(question.answer_is_correct("Mohanam"))
+
+
+class CarnaticExamApiTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.board = CarnaticExamBoard.objects.create(
+            name="Sample Carnatic Board",
+            short_name="SCB",
+        )
+        cls.level = CarnaticExamLevel.objects.create(
+            board=cls.board,
+            name="Junior",
+        )
+        cls.topic = CarnaticExamTopic.objects.create(
+            level=cls.level,
+            title="Swaras",
+        )
+        cls.question = CarnaticExamQuestion.objects.create(
+            topic=cls.topic,
+            question_type=CarnaticExamQuestion.QuestionType.MULTIPLE_CHOICE,
+            prompt="Which swara is Sa?",
+            options=["Sa", "Ri"],
+            correct_answer="Sa",
+            explanation="Sa is the tonic.",
+        )
+        cls.user = get_user_model().objects.create_user(
+            username="exam-student",
+            password="Exam-student-password-456!",
+        )
+
+    def test_exam_data_requires_sign_in_and_hides_answers_until_submission(self):
+        self.assertEqual(self.client.get("/api/carnatic-exams/").status_code, 401)
+        self.client.force_login(self.user)
+
+        catalog = self.client.get("/api/carnatic-exams/")
+        self.assertEqual(catalog.status_code, 200)
+        topic_summary = catalog.json()["boards"][0]["levels"][0]["topics"][0]
+        self.assertEqual(topic_summary["questionCount"], 1)
+
+        questions = self.client.get(
+            "/api/carnatic-exams/questions/",
+            {"topicId": self.topic.id},
+        )
+        self.assertEqual(questions.status_code, 200)
+        self.assertEqual(len(questions.json()["questions"]), 1)
+        self.assertNotIn("correct_answer", questions.json()["questions"][0])
+
+        answer = self.client.post(
+            f"/api/carnatic-exams/questions/{self.question.id}/answer/",
+            data=json.dumps({"answer": "sa"}),
+            content_type="application/json",
+        )
+        self.assertEqual(answer.status_code, 200)
+        self.assertTrue(answer.json()["correct"])
 
 
 class PracticeRecordingApiTests(TestCase):

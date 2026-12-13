@@ -13,6 +13,9 @@ from .authentication import (
     csrf_token,
 )
 from .views import (
+    answer_carnatic_exam_question,
+    carnatic_exam_catalog,
+    carnatic_exam_questions,
     class_homeworks,
     claim_practice_recordings,
     complete_homework,
@@ -35,6 +38,13 @@ from .views import (
 )
 
 urlpatterns = [
+    path("carnatic-exams/", carnatic_exam_catalog, name="carnatic-exam-catalog"),
+    path("carnatic-exams/questions/", carnatic_exam_questions, name="carnatic-exam-questions"),
+    path(
+        "carnatic-exams/questions/<int:question_id>/answer/",
+        answer_carnatic_exam_question,
+        name="answer-carnatic-exam-question",
+    ),
     path("curriculum/", curriculum, name="curriculum"),
     path("lessons/", lessons, name="lessons"),
     path("student-exercises/", student_exercises, name="student-exercises"),

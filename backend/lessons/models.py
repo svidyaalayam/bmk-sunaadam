@@ -745,3 +745,158 @@ class TermsAndCondition(models.Model):
             "title": self.title,
             "content": self.content,
         }
+
+
+class CarnaticExamBoard(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    short_name = models.CharField(max_length=40, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "name", "id"]
+        verbose_name = "Carnatic exam board"
+        verbose_name_plural = "Carnatic exam boards"
+
+    def __str__(self):
+        return self.short_name or self.name
+
+
+class CarnaticExamLevel(models.Model):
+    board = models.ForeignKey(
+        CarnaticExamBoard,
+        related_name="levels",
+        on_delete=models.CASCADE,
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="")
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["board", "name"],
+                name="les_exam_lvl_board_name_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.board.short_name or self.board.name} · {self.name}"
+
+
+class CarnaticExamTopic(models.Model):
+    level = models.ForeignKey(
+        CarnaticExamLevel,
+        related_name="topics",
+        on_delete=models.CASCADE,
+    )
+    title = models.CharField(max_length=160)
+    description = models.TextField(blank=True, default="")
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "title", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["level", "title"],
+                name="les_exam_topic_lvl_title_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.level} · {self.title}"
+
+
+class CarnaticExamPaper(models.Model):
+    level = models.ForeignKey(
+        CarnaticExamLevel,
+        related_name="papers",
+        on_delete=models.CASCADE,
+    )
+    title = models.CharField(max_length=160)
+    year = models.CharField(max_length=20, blank=True, default="")
+    instructions = models.TextField(blank=True, default="")
+    duration_minutes = models.PositiveSmallIntegerField(default=0)
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "title", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["level", "title"],
+                name="les_exam_paper_lvl_title_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.level} · {self.title}"
+
+
+class CarnaticExamQuestion(models.Model):
+    class QuestionType(models.TextChoices):
+        MULTIPLE_CHOICE = "multiple_choice", "Multiple choice"
+        TRUE_FALSE = "true_false", "True or false"
+        SHORT_ANSWER = "short_answer", "Short answer"
+
+    topic = models.ForeignKey(
+        CarnaticExamTopic,
+        related_name="questions",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+    )
+    paper = models.ForeignKey(
+        CarnaticExamPaper,
+        related_name="questions",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+    )
+    question_type = models.CharField(max_length=24, choices=QuestionType.choices)
+    prompt = models.TextField()
+    options = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='For multiple choice, enter at least two choices as a JSON list, e.g. ["Sa", "Ri"].',
+    )
+    correct_answer = models.TextField()
+    explanation = models.TextField(blank=True, default="")
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return self.prompt[:80]
+
+    def clean(self):
+        super().clean()
+        if not self.topic_id and not self.paper_id:
+            raise ValidationError("A question must belong to a syllabus topic or model paper.")
+        if self.topic_id and self.paper_id and self.topic.level_id != self.paper.level_id:
+            raise ValidationError({"paper": "The topic and paper must belong to the same exam level."})
+
+        answer = self.correct_answer.strip().casefold()
+        if not answer:
+            raise ValidationError({"correct_answer": "Enter the correct answer."})
+        if self.question_type == self.QuestionType.MULTIPLE_CHOICE:
+            if not isinstance(self.options, list) or len(self.options) < 2:
+                raise ValidationError({"options": "Enter at least two answer choices as a JSON list."})
+            choices = [str(option).strip() for option in self.options]
+            if any(not choice for choice in choices):
+                raise ValidationError({"options": "Answer choices cannot be blank."})
+            if answer not in {choice.casefold() for choice in choices}:
+                raise ValidationError({"correct_answer": "The correct answer must match one of the choices."})
+        elif self.question_type == self.QuestionType.TRUE_FALSE:
+            if answer not in {"true", "false"}:
+                raise ValidationError({"correct_answer": "Enter True or False."})
+
+    def answer_is_correct(self, answer):
+        normalize = lambda value: " ".join(str(value).strip().casefold().split())
+        return normalize(answer) == normalize(self.correct_answer)
