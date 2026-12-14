@@ -1915,6 +1915,28 @@ button:disabled {
   line-height: 1.5;
 }
 
+.exercise-composer {
+  margin: 5px 0 0;
+  color: #7a6a58;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.playback-part-text {
+  margin: 10px 0;
+  color: #5e5146;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.playback-part-text--above {
+  margin-top: 0;
+}
+
+.playback-part-text--below {
+  margin-bottom: 20px;
+}
+
 .exercise-sections-description {
   margin: 18px 0 24px;
   padding: 14px 18px;

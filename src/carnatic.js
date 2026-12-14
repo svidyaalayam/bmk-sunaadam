@@ -15,6 +15,10 @@ export const DEFAULT_EXERCISES = [
 
 export const TABLE_VARIANTS = [1, 2, 3, 4];
 
+export function resolveExerciseDefaultBpm(value) {
+  return Number.isInteger(value) && value >= 20 && value <= 300 ? value : 40;
+}
+
 export function parseCarnaticNotes(noteString) {
   return noteString
     .trim()
@@ -521,6 +525,8 @@ export function buildTableSchedule(
                 : null,
               noTalam,
             },
+            textAboveTable: step.textAboveTable || "",
+            textBelowTable: step.textBelowTable || "",
             notes: content.notes,
             displayNotes: content.displayNotes,
             noteSwaraIntervals: content.noteSwaraIntervals,
@@ -673,6 +679,8 @@ export function buildTableSchedule(
       sectionIndex: entry.sectionIndex,
       sectionKey: entry.sectionKey || entry.sectionIndex,
       partKey: entry.partKey,
+      textAboveTable: entry.textAboveTable || "",
+      textBelowTable: entry.textBelowTable || "",
       isExcluded,
       section,
       notes,

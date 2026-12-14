@@ -16,6 +16,7 @@ import {
   noteDurationUnits,
   parseLyrics,
   parseCarnaticNotes,
+  resolveExerciseDefaultBpm,
 } from "./carnatic";
 import { CARNATIC_INSTRUMENTS, createCarnaticAudio } from "./carnaticAudio";
 import { createShruthiBox, SHRUTHI_NOTES } from "./shruthiAudio";
@@ -567,6 +568,12 @@ export default function CarnaticPage() {
     exercises.find((exercise) => String(exercise.id) === String(selectedExerciseId)) ||
     sessionExercises[0] ||
     null;
+
+  useEffect(() => {
+    const nextBpm = resolveExerciseDefaultBpm(currentExercise?.defaultBpm);
+    setBpm(nextBpm);
+    setBpmInput(String(nextBpm));
+  }, [currentExercise?.id, currentExercise?.defaultBpm]);
 
   async function refreshStudentExercises(signal) {
     if (!user) {
@@ -1327,6 +1334,7 @@ export default function CarnaticPage() {
       swaraIntervals,
       exerciseSnapshot: {
         title: currentExercise.title,
+        composerName: currentExercise.composerName || "",
         notes: currentExercise.notes,
         lyrics: currentExercise.lyrics,
         talamName: currentTalam?.name || currentExercise.talamName,
@@ -4408,6 +4416,11 @@ function Exercise({
     return (
       <Fragment key={`${table.sectionIndex}-${table.notesPerBeat}-${index}`}>
         {sectionHeading}
+        {table.textAboveTable?.trim() && (
+          <p className="playback-part-text playback-part-text--above">
+            {table.textAboveTable}
+          </p>
+        )}
         <NoteTable
           notes={table.displayNotes || table.notes}
           playbackNotes={table.notes}
@@ -4445,6 +4458,11 @@ function Exercise({
           selectedRecordingCommentId={selectedRecordingCommentId}
           onSelectRecordingComment={onSelectRecordingComment}
         />
+        {table.textBelowTable?.trim() && (
+          <p className="playback-part-text playback-part-text--below">
+            {table.textBelowTable}
+          </p>
+        )}
       </Fragment>
     );
   });
@@ -4455,6 +4473,9 @@ function Exercise({
         <div>
           <p className="card-label">CARNATIC LESSON</p>
           <h2>{exercise.title}</h2>
+          {exercise.composerName && (
+            <p className="exercise-composer">Composer: {exercise.composerName}</p>
+          )}
           {exercise.description && (
             <p className="exercise-description">{exercise.description}</p>
           )}

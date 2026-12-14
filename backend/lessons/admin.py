@@ -12,6 +12,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
 from .models import (
+    Composer,
     Exercise,
     ExercisePlaybackPart,
     ExerciseSection,
@@ -183,9 +184,20 @@ class ExercisePlaybackPartForm(forms.ModelForm):
 
     class Meta:
         model = ExercisePlaybackPart
-        fields = ("name", "step_number", "position", "section_order", "notes_per_beat", "repeat_count")
+        fields = (
+            "name",
+            "step_number",
+            "position",
+            "section_order",
+            "notes_per_beat",
+            "repeat_count",
+            "text_above_table",
+            "text_below_table",
+        )
         widgets = {
             "notes_per_beat": forms.NumberInput(attrs={"step": "0.5", "min": "0.5", "max": "8"}),
+            "text_above_table": forms.Textarea(attrs={"rows": 2}),
+            "text_below_table": forms.Textarea(attrs={"rows": 2}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -234,7 +246,16 @@ class ExercisePlaybackPartInline(admin.TabularInline):
     form = ExercisePlaybackPartForm
     extra = 1
     ordering = ("step_number", "position")
-    fields = ("name", "step_number", "position", "section_order", "notes_per_beat", "repeat_count")
+    fields = (
+        "name",
+        "step_number",
+        "position",
+        "section_order",
+        "notes_per_beat",
+        "repeat_count",
+        "text_above_table",
+        "text_below_table",
+    )
 
     def get_formset(self, request, obj=None, **kwargs):
         base_formset = super().get_formset(request, obj, **kwargs)
@@ -301,6 +322,8 @@ def _exercise_to_export_dict(exercise):
             "section_order_titles": order_titles,
             "notes_per_beat": format_half_step_number(part.notes_per_beat),
             "repeat_count": part.repeat_count,
+            "text_above_table": part.text_above_table,
+            "text_below_table": part.text_below_table,
         })
 
     return {
@@ -313,6 +336,8 @@ def _exercise_to_export_dict(exercise):
         "note_duration_fixed": exercise.note_duration_fixed,
         "repeat_to_complete_talam": exercise.repeat_to_complete_talam,
         "complete_talam_with_empty_notes": exercise.complete_talam_with_empty_notes,
+        "default_bpm": exercise.default_bpm,
+        "composer_name": exercise.composer.name if exercise.composer_id else None,
         "session_name": exercise.session.name,
         "talam_name": exercise.talam.name,
         "ragam_name": exercise.ragam.name if exercise.ragam else None,
@@ -346,6 +371,7 @@ def _import_exercise_from_dict(data):
     session_name = data.get("session_name", "")
     talam_name = data.get("talam_name", "")
     ragam_name = data.get("ragam_name")
+    composer_name = str(data.get("composer_name") or "").strip()
 
     try:
         session = Session.objects.get(name=session_name)
@@ -366,6 +392,8 @@ def _import_exercise_from_dict(data):
         except Ragam.DoesNotExist:
             raise ValueError(f"Ragam '{ragam_name}' not found. Create it first.")
 
+    composer = Composer.objects.filter(name=composer_name).first() if composer_name else None
+
     exercise = Exercise.objects.create(
         title=data.get("title", "Imported Exercise"),
         description=data.get("description", ""),
@@ -375,9 +403,11 @@ def _import_exercise_from_dict(data):
         note_duration_fixed=data.get("note_duration_fixed", False),
         repeat_to_complete_talam=data.get("repeat_to_complete_talam", True),
         complete_talam_with_empty_notes=data.get("complete_talam_with_empty_notes", False),
+        default_bpm=data.get("default_bpm"),
         session=session,
         talam=talam,
         ragam=ragam,
+        composer=composer,
     )
 
     # Create sections and build title→id map for playback parts
@@ -428,6 +458,8 @@ def _import_exercise_from_dict(data):
             section_order=order_ids,
             notes_per_beat=part_data.get("notes_per_beat", 1),
             repeat_count=part_data.get("repeat_count", 1),
+            text_above_table=part_data.get("text_above_table", ""),
+            text_below_table=part_data.get("text_below_table", ""),
         )
 
     return exercise
@@ -435,10 +467,10 @@ def _import_exercise_from_dict(data):
 
 @admin.register(Exercise)
 class ExerciseAdmin(admin.ModelAdmin):
-    list_display = ("title", "session", "talam", "ragam", "repeat_to_complete_talam", "complete_talam_with_empty_notes", "note_duration_fixed", "position")
-    list_filter = ("session", "talam", "ragam", "repeat_to_complete_talam", "complete_talam_with_empty_notes", "note_duration_fixed")
+    list_display = ("title", "session", "talam", "ragam", "composer", "default_bpm", "repeat_to_complete_talam", "complete_talam_with_empty_notes", "note_duration_fixed", "position")
+    list_filter = ("session", "talam", "ragam", "composer", "repeat_to_complete_talam", "complete_talam_with_empty_notes", "note_duration_fixed")
     search_fields = ("title", "description", "notes", "session__name")
-    autocomplete_fields = ("session", "talam")
+    autocomplete_fields = ("session", "talam", "composer")
     exclude = ("melakarta",)
     inlines = (ExerciseSectionInline, ExercisePlaybackPartInline)
     ordering = ("session", "position", "title")
@@ -448,6 +480,9 @@ class ExerciseAdmin(admin.ModelAdmin):
         if db_field.name == "start_notes_gap" and formfield:
             formfield.widget.attrs["step"] = "0.5"
             formfield.widget.attrs["min"] = "0"
+        elif db_field.name == "default_bpm" and formfield:
+            formfield.widget.attrs["min"] = "20"
+            formfield.widget.attrs["max"] = "300"
         return formfield
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
@@ -532,6 +567,13 @@ class ExerciseAdmin(admin.ModelAdmin):
             return redirect(reverse("admin:lessons_exercise_change", args=[exercise.pk]))
 
         return render(request, "admin/lessons/exercise/import_exercise.html", context)
+
+
+@admin.register(Composer)
+class ComposerAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
+    ordering = ("name",)
 
 
 @admin.register(Lesson)

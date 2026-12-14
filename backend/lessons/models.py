@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.conf import settings
@@ -181,6 +182,16 @@ class Ragam(models.Model):
         }
 
 
+class Composer(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class Exercise(models.Model):
     title = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
@@ -201,6 +212,19 @@ class Exercise(models.Model):
         null=True,
         blank=True,
         on_delete=models.PROTECT,
+    )
+    composer = models.ForeignKey(
+        Composer,
+        related_name="exercises",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    default_bpm = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(20), MaxValueValidator(300)],
+        help_text="Optional default tempo. When blank, the Carnatic notes page uses 40 BPM.",
     )
     note_duration_fixed = models.BooleanField(default=False)
     repeat_to_complete_talam = models.BooleanField(
@@ -234,9 +258,18 @@ class Exercise(models.Model):
                         "notesPerBeat": format_half_step_number(part.notes_per_beat),
                         "repeatCount": part.repeat_count,
                         "position": part.step_number,
+                        "textAboveTable": part.text_above_table,
+                        "textBelowTable": part.text_below_table,
                     },
                 )
                 step["sectionIds"].extend(part.section_order or [part.section_id])
+                for key, value in (
+                    ("textAboveTable", part.text_above_table),
+                    ("textBelowTable", part.text_below_table),
+                ):
+                    existing_texts = step[key].split("\n\n") if step[key] else []
+                    if value and value not in existing_texts:
+                        step[key] = "\n\n".join(filter(None, (step[key], value)))
             playback_sequence = list(grouped_steps.values())
         else:
             playback_sequence = [step.as_dict() for step in self.playback_sequence.all()]
@@ -261,6 +294,8 @@ class Exercise(models.Model):
             ),
             "ragamId": self.ragam_id,
             "ragamName": self.ragam.name if self.ragam else "",
+            "composerName": self.composer.name if self.composer_id else "",
+            "defaultBpm": self.default_bpm,
             "ragamArohanam": self.ragam.arohanam if self.ragam else "",
             "ragamAvarohanam": self.ragam.avarohanam if self.ragam else "",
             "ragamDescription": self.ragam.description if self.ragam else "",
@@ -399,6 +434,16 @@ class ExercisePlaybackPart(models.Model):
         validators=[validate_half_step_multiple],
     )
     repeat_count = models.PositiveSmallIntegerField(default=1)
+    text_above_table = models.TextField(
+        blank=True,
+        default="",
+        help_text="Displayed immediately above this playback part's table.",
+    )
+    text_below_table = models.TextField(
+        blank=True,
+        default="",
+        help_text="Displayed immediately below this playback part's table.",
+    )
 
     class Meta:
         ordering = ["step_number", "position", "id"]

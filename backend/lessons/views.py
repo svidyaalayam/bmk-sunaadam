@@ -242,6 +242,7 @@ def curriculum(request):
         "session__parent",
         "melakarta",
         "ragam__melakarta",
+        "composer",
     ).prefetch_related(
         "sections",
         "sections__ragam__melakarta",

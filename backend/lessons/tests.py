@@ -19,6 +19,7 @@ from .models import (
     CarnaticExamLevel,
     CarnaticExamQuestion,
     CarnaticExamTopic,
+    Composer,
     Exercise,
     ExercisePlaybackPart,
     ExerciseSection,
@@ -61,6 +62,16 @@ class ExercisePlaybackPartValidationTests(SimpleTestCase):
                     ExerciseSection(title="S1", notes="S R", start_notes_gap=value).full_clean(
                         exclude=["exercise"],
                     )
+
+    def test_default_bpm_is_optional_and_limited_to_the_playback_range(self):
+        excluded_fields = ["title", "notes", "session", "talam"]
+        for value in (None, 20, 40, 300):
+            with self.subTest(valid=value):
+                Exercise(default_bpm=value).full_clean(exclude=excluded_fields)
+        for value in (19, 301):
+            with self.subTest(invalid=value):
+                with self.assertRaises(ValidationError):
+                    Exercise(default_bpm=value).full_clean(exclude=excluded_fields)
 
 
 class CarnaticExamAnswerTests(SimpleTestCase):
@@ -431,9 +442,26 @@ class MusicClassAndHomeworkApiTests(TestCase):
     def setUp(self):
         self.client = Client()
 
+    def test_curriculum_allows_an_unassigned_composer_and_unset_bpm(self):
+        self.client.force_login(self.teacher)
+
+        response = self.client.get("/api/curriculum/")
+
+        self.assertEqual(response.status_code, 200)
+        exercise = next(
+            item for item in response.json()["exercises"]
+            if item["id"] == self.exercise.id
+        )
+        self.assertEqual(exercise["composerName"], "")
+        self.assertIsNone(exercise["defaultBpm"])
+
     def test_curriculum_includes_section_ragam_for_ragamalika_exercises(self):
         from .admin import _exercise_to_export_dict, _import_exercise_from_dict
 
+        composer = Composer.objects.create(name="Test Composer")
+        self.exercise.composer = composer
+        self.exercise.default_bpm = 96
+        self.exercise.save()
         melakarta = Melakarta.objects.create(
             number=1,
             name="Kanakangi",
@@ -453,6 +481,13 @@ class MusicClassAndHomeworkApiTests(TestCase):
             no_talam=True,
             start_notes_gap=2,
         )
+        ExercisePlaybackPart.objects.create(
+            exercise=self.exercise,
+            section=section,
+            section_order=[section.id],
+            text_above_table="Sing slowly.",
+            text_below_table="Repeat twice.",
+        )
 
         self.client.force_login(self.teacher)
         curriculum = self.client.get("/api/curriculum/")
@@ -467,6 +502,10 @@ class MusicClassAndHomeworkApiTests(TestCase):
         self.assertEqual(exercise["sections"][0]["ragamName"], "Section Ragam")
         self.assertTrue(exercise["sections"][0]["noTalam"])
         self.assertEqual(exercise["sections"][0]["startNotesGap"], 2)
+        self.assertEqual(exercise["composerName"], composer.name)
+        self.assertEqual(exercise["defaultBpm"], 96)
+        self.assertEqual(exercise["playbackSequence"][0]["textAboveTable"], "Sing slowly.")
+        self.assertEqual(exercise["playbackSequence"][0]["textBelowTable"], "Repeat twice.")
         self.assertEqual(
             exercise["sections"][0]["swaraIntervals"],
             melakarta.swara_intervals,
@@ -475,11 +514,20 @@ class MusicClassAndHomeworkApiTests(TestCase):
         self.assertEqual(exported["sections"][0]["ragam_name"], ragam.name)
         self.assertTrue(exported["sections"][0]["no_talam"])
         self.assertEqual(exported["sections"][0]["start_notes_gap"], 2)
+        self.assertEqual(exported["default_bpm"], 96)
+        self.assertEqual(exported["composer_name"], composer.name)
+        self.assertEqual(exported["playback_parts"][0]["text_above_table"], "Sing slowly.")
+        self.assertEqual(exported["playback_parts"][0]["text_below_table"], "Repeat twice.")
         imported = _import_exercise_from_dict(exported)
         imported_section = imported.sections.get(title="Pallavi")
         self.assertEqual(imported_section.ragam, ragam)
         self.assertTrue(imported_section.no_talam)
         self.assertEqual(imported_section.start_notes_gap, 2)
+        self.assertEqual(imported.composer, composer)
+        self.assertEqual(imported.default_bpm, 96)
+        imported_part = imported.playback_parts.get()
+        self.assertEqual(imported_part.text_above_table, "Sing slowly.")
+        self.assertEqual(imported_part.text_below_table, "Repeat twice.")
 
     def test_admin_creates_class_and_class_membership_is_scoped(self):
         self.client.force_login(self.admin)
