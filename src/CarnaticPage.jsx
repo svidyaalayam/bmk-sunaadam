@@ -39,6 +39,7 @@ import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import { getMicrophoneAccessErrorMessage } from "./recordingErrors";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
+import { getMelakartaChromaticNotes } from "./melakartaData";
 
 const FALLBACK_SESSIONS = [
   { id: "carnatic", name: "Carnatic", parentId: null, allowRagamChange: false },
@@ -798,6 +799,9 @@ export default function CarnaticPage() {
   );
   const hasSectionRagams = exerciseSections.some((section) => section.ragamId);
   const canChooseRagam = !hasSectionRagams && (allowRagamChange || !currentExercise?.ragamId);
+  const selectedMelakartaNotes = canChooseRagam && selectedRagam?.melakartaNumber
+    ? getMelakartaChromaticNotes(selectedRagam.melakartaNumber)
+    : null;
   const displayRagamName = hasSectionRagams
     ? "Section-specific"
     : selectedRagam
@@ -3598,6 +3602,25 @@ export default function CarnaticPage() {
             </div>
           </div>
         </div>
+
+        {selectedMelakartaNotes && (
+          <div className="ragam-swara-table-wrap">
+            <table className="ragam-swara-table" aria-label={`${selectedRagam.name} melakarta swaras`}>
+              <tbody>
+                <tr>
+                  {selectedMelakartaNotes.map((note, index) => (
+                    <td
+                      key={index}
+                      aria-label={note || `Empty swara position ${index + 1}`}
+                    >
+                      {note}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="controls-divider" />
 

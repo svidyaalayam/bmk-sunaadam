@@ -125,6 +125,20 @@ export function getMelakarta(number) {
   };
 }
 
+export function getMelakartaChromaticNotes(number) {
+  const melakartaNumber = Number(number);
+  if (!Number.isInteger(melakartaNumber) || melakartaNumber < 1 || melakartaNumber > 72) {
+    return null;
+  }
+
+  const melakarta = getMelakarta(melakartaNumber);
+  const notes = Array(12).fill("");
+  for (const key of ["S", "R", "G", "M", "P", "D", "N"]) {
+    notes[melakarta.intervals[key]] = melakarta.swaras[key];
+  }
+  return notes;
+}
+
 /**
  * Pre-generate the complete list of 72 Melakartas for dropdowns
  */

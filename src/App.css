@@ -440,6 +440,29 @@ button:disabled {
   grid-template-columns: 1fr 1.25fr 1.15fr 0.95fr 0.7fr;
 }
 
+.ragam-swara-table-wrap {
+  overflow-x: auto;
+}
+
+.ragam-swara-table {
+  width: 100%;
+  min-width: 480px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 4px;
+}
+
+.ragam-swara-table td {
+  height: 38px;
+  padding: 0 2px;
+  border: 1px solid #d9cbba;
+  border-radius: 6px;
+  background: #fffdfa;
+  color: #493728;
+  font: 700 14px Georgia, "Times New Roman", serif;
+  text-align: center;
+}
+
 .audio-row {
   grid-template-columns: 1.1fr 0.9fr auto 1.1fr 1.1fr 1.1fr;
   align-items: end;
