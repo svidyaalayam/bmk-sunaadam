@@ -94,7 +94,7 @@ test("no-Talam sections pause the Talam clock for later tables", () => {
   );
 });
 
-test("start-notes gaps are only used when playback starts with that session", () => {
+test("start-notes gaps align sections with the beginning of the Talam", () => {
   const sections = [
     {
       id: "first",
@@ -139,14 +139,14 @@ test("start-notes gaps are only used when playback starts with that session", ()
 
   assert.equal(playbackSchedule.length, 3);
   assert.deepEqual(playbackSchedule[0].notes, ["S", "R"]);
-  assert.deepEqual(playbackSchedule[1].notes, ["G", "M"]);
-  assert.deepEqual(playbackSchedule[1].nonRepeatingNoteIndices, []);
+  assert.deepEqual(playbackSchedule[1].notes, [";", "G", "M"]);
+  assert.deepEqual(playbackSchedule[1].nonRepeatingNoteIndices, [0]);
   assert.deepEqual(playbackSchedule[2].notes, ["G", "M"]);
   assert.deepEqual(playbackSchedule[2].nonRepeatingNoteIndices, []);
-  assert.deepEqual(displaySchedule[1].notes, ["G", "M"]);
+  assert.deepEqual(displaySchedule[1].notes, [";", "G", "M"]);
   assert.deepEqual(displaySchedule[1].displayNotes, [";", ";", ";", "G", "M"]);
   assert.deepEqual(displaySchedule[1].displayNonRepeatingNoteIndices, [0, 1, 2]);
-  assert.deepEqual(displaySchedule[1].audioToDisplayNoteIndices, [3, 4]);
+  assert.deepEqual(displaySchedule[1].audioToDisplayNoteIndices, [0, 3, 4]);
   assert.equal(displaySchedule[1].repeatCount, 2);
 
   const standaloneSchedule = buildTableSchedule(
@@ -162,7 +162,7 @@ test("start-notes gaps are only used when playback starts with that session", ()
   assert.deepEqual(standaloneSchedule[0].notes, [";", ";", ";", "G", "M"]);
 });
 
-test("continued sessions skip start gaps after a Talam-completed preceding session", () => {
+test("start gaps are not added after the section has passed its requested Talam position", () => {
   const sections = [
     { id: "first", title: "First", notes: parseCarnaticNotes("S R G"), lyrics: [] },
     {

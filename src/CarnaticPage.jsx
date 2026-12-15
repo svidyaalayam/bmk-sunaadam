@@ -10,6 +10,7 @@ import {
   DEFAULT_EXERCISES,
   formatCarnaticNote,
   getCarnaticNoteClasses,
+  getTalamPhaseAfterSchedule,
   getSourceNoteIndex,
   getTalamBeatPosition,
   getTableDuration,
@@ -145,6 +146,8 @@ export default function CarnaticPage() {
   const [excludedPartKeys, setExcludedPartKeys] = useState([]);
   const [selectedNotesPerBeat, setSelectedNotesPerBeat] = useState([]);
   const [playInLoop, setPlayInLoop] = useState(false);
+  const [loopPhaseState, setLoopPhaseState] = useState({});
+  const [loopIteration, setLoopIteration] = useState(0);
   const [shruthi, setShruthi] = useState("normal-G");
   const [instrument, setInstrument] = useState("veena");
   const [noteVolume, setNoteVolume] = useState(100);
@@ -887,6 +890,8 @@ export default function CarnaticPage() {
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
+      loopPhaseState,
+      true,
     );
   const displaySchedule = isRecordingReplay
     ? recordingSettings.displaySchedule
@@ -901,6 +906,8 @@ export default function CarnaticPage() {
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
+      loopPhaseState,
+      false,
     );
   const totalDuration = isRecordingReplay
     ? recordingSettings.totalDuration
@@ -1072,24 +1079,33 @@ export default function CarnaticPage() {
               setPlaybackState("stopped");
             });
           }
+          if (!isRecordingMode) {
+            setLoopPhaseState(getTalamPhaseAfterSchedule(
+              playbackSchedule,
+              selectedBeats,
+              playbackSequence.length > 0,
+              loopPhaseState,
+            ));
+            setLoopIteration((current) => current + 1);
+            playbackTimeRef.current = 0;
+            setPlaybackTime(0);
+            audioPositionRef.current = null;
+            bellPositionRef.current = null;
+            return;
+          }
           const loopedTime = recordingEnded ? 0 : nextTime % totalDuration;
           playbackTimeRef.current = loopedTime;
           setPlaybackTime(loopedTime);
           audioPositionRef.current = null;
           bellPositionRef.current = null;
-          if (!isRecordingMode) {
-            if (audioCtx) audioStartTime = audioCtx.currentTime - loopedTime;
-            nextEventIndex = 0;
-            lastBellKey = null;
-            lastNoteKey = null;
-            scheduleAudioUpTo(loopedTime + AUDIO_SCHEDULE_AHEAD_SECONDS);
-          }
           animationRef.current = requestAnimationFrame(tick);
           return;
         }
         playbackRangeEndRef.current = null;
         playbackTimeRef.current = 0;
         setPlaybackTime(0);
+        setLoopPhaseState({});
+        setLoopIteration(0);
         setPlaybackState("stopped");
         animationRef.current = null;
         return;
@@ -1110,7 +1126,7 @@ export default function CarnaticPage() {
         audioRef.current?.stop();
       }
     };
-  }, [playbackState, totalDuration, playInLoop, playbackSource]);
+  }, [playbackState, totalDuration, playInLoop, playbackSource, loopIteration]);
 
   useEffect(() => {
     const recorder = microphoneRecorderRef.current;
@@ -1241,6 +1257,10 @@ export default function CarnaticPage() {
       setPlaybackState("playing");
       return;
     }
+    setLoopPhaseState({});
+    setLoopIteration(0);
+    playbackTimeRef.current = 0;
+    setPlaybackTime(0);
     setPlaybackSource("instrument");
 
     if (
@@ -1305,6 +1325,8 @@ export default function CarnaticPage() {
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
+      {},
+      true,
     );
     const captureDisplaySchedule = buildTableSchedule(
       exerciseSections,
@@ -2357,6 +2379,8 @@ export default function CarnaticPage() {
     animationRef.current = null;
     playbackTimeRef.current = 0;
     setPlaybackTime(0);
+    setLoopPhaseState({});
+    setLoopIteration(0);
     setCountdown(null);
     setPlaybackState("stopped");
     playbackRangeEndRef.current = null;
@@ -3394,6 +3418,7 @@ export default function CarnaticPage() {
                 exercise={activeExercise}
                 sections={activeExerciseSections}
                 tableSchedule={displaySchedule}
+                playbackPassSchedule={playbackSchedule}
                 beats={activePlaybackBeats}
                 cyclesPerRow={activeCyclesPerRow}
                 beatGroups={activeBeatGroups}
@@ -4137,6 +4162,7 @@ export default function CarnaticPage() {
               exercise={activeExercise}
               sections={activeExerciseSections}
               tableSchedule={displaySchedule}
+              playbackPassSchedule={playbackSchedule}
               beats={activePlaybackBeats}
               cyclesPerRow={activeCyclesPerRow}
               beatGroups={activeBeatGroups}
@@ -4389,6 +4415,7 @@ function Exercise({
   exercise,
   sections,
   tableSchedule,
+  playbackPassSchedule = [],
   beats,
   cyclesPerRow,
   beatGroups,
@@ -4426,6 +4453,11 @@ function Exercise({
       </h3>
       : null;
     previousSectionKey = table.sectionKey;
+    const playbackPasses = playbackPassSchedule.filter((pass) => (
+      String(pass.partKey) === String(table.partKey)
+      && String(pass.sectionIndex) === String(table.sectionIndex)
+      && Number(pass.notesPerBeat) === Number(table.notesPerBeat)
+    ));
     const noteFeedback = new Map();
     for (const result of performanceReport?.notes || []) {
       if (
@@ -4468,6 +4500,7 @@ function Exercise({
           }
           playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
           audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
+          playbackPasses={playbackPasses}
           isExcluded={table.isExcluded}
           partKey={table.partKey}
           onToggleExclude={onToggleExclude}
@@ -5000,31 +5033,58 @@ function NoteTable({
   recordingComments = [],
   selectedRecordingCommentId,
   onSelectRecordingComment,
+  playbackPasses = [],
 }) {
+  const activePlaybackPassIndex = isExcluded
+    ? -1
+    : playbackPasses.findIndex((pass) => (
+      playbackTime >= pass.tableStartTime
+      && playbackTime < pass.tableStartTime + pass.duration
+    ));
+  const activePlaybackPass = activePlaybackPassIndex >= 0
+    ? playbackPasses[activePlaybackPassIndex]
+    : null;
+  const renderedNotes = activePlaybackPass
+    ? activePlaybackPass.displayNotes || activePlaybackPass.notes
+    : notes;
+  const activePlaybackNotes = activePlaybackPass?.notes || playbackNotes;
+  const activeLyrics = activePlaybackPass
+    ? activePlaybackPass.displayLyrics || activePlaybackPass.lyrics
+    : lyrics;
+  const activeNonRepeatingNoteIndices = activePlaybackPass
+    ? activePlaybackPass.displayNonRepeatingNoteIndices
+      || activePlaybackPass.nonRepeatingNoteIndices
+    : nonRepeatingNoteIndices;
+  const activePlaybackNonRepeatingNoteIndices = activePlaybackPass
+    ? activePlaybackPass.nonRepeatingNoteIndices
+    : playbackNonRepeatingNoteIndices;
+  const activeAudioToDisplayNoteIndices = activePlaybackPass
+    ? activePlaybackPass.audioToDisplayNoteIndices
+    : audioToDisplayNoteIndices;
   const rows = noTalam
-    ? buildSectionRows(notes)
+    ? buildSectionRows(renderedNotes)
     : buildTalamRows(
-      notes,
+      renderedNotes,
       beats,
       notesPerBeat,
       cyclesPerRow,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
-      nonRepeatingNoteIndices,
+      activeNonRepeatingNoteIndices,
     );
   const playbackRows = noTalam
-    ? buildSectionRows(playbackNotes)
+    ? buildSectionRows(activePlaybackNotes)
     : buildTalamRows(
-      playbackNotes,
+      activePlaybackNotes,
       beats,
       notesPerBeat,
       cyclesPerRow,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
-      playbackNonRepeatingNoteIndices,
+      activePlaybackNonRepeatingNoteIndices,
     );
-  const repeatedPlaybackNotes = playbackNotes.filter(
-    (_, index) => !playbackNonRepeatingNoteIndices.includes(index),
+  const repeatedPlaybackNotes = activePlaybackNotes.filter(
+    (_, index) => !activePlaybackNonRepeatingNoteIndices.includes(index),
   );
   const repeatedPlaybackRows = noTalam
     ? buildSectionRows(repeatedPlaybackNotes)
@@ -5057,18 +5117,18 @@ function NoteTable({
   );
   const tableLevelComments = tableComments.filter((comment) => comment.scope === "table");
   const rowComments = tableComments.filter((comment) => comment.scope === "row");
-  const lyricRows = lyrics.length
+  const lyricRows = activeLyrics.length
     ? noTalam
-      ? buildSectionRows(alignLyricsToNotes(notes, lyrics))
+      ? buildSectionRows(alignLyricsToNotes(renderedNotes, activeLyrics))
       : alignLyricsToTalamRows(
         rows,
-        notes,
-        lyrics,
+        renderedNotes,
+        activeLyrics,
         beats,
         notesPerBeat,
         cyclesPerRow,
         repeatToCompleteTalam,
-        nonRepeatingNoteIndices,
+        activeNonRepeatingNoteIndices,
       )
     : [];
   const activeCellRef = useRef(null);
@@ -5076,37 +5136,49 @@ function NoteTable({
   const repeatedDuration = tableDuration + repeatDuration * (repeatCount - 1);
   const tableIsActive =
     !isExcluded &&
-    playbackTime >= tableStartTime &&
-    playbackTime < tableStartTime + repeatedDuration;
-  const elapsedTableTime = tableIsActive ? playbackTime - tableStartTime : 0;
-  const isRepeatingWithoutGap = tableIsActive && elapsedTableTime >= tableDuration;
+    (activePlaybackPass
+      ? true
+      : playbackTime >= tableStartTime
+        && playbackTime < tableStartTime + repeatedDuration);
+  const elapsedTableTime = tableIsActive
+    ? playbackTime - (activePlaybackPass?.tableStartTime ?? tableStartTime)
+    : 0;
+  const isRepeatingWithoutGap =
+    !activePlaybackPass && tableIsActive && elapsedTableTime >= tableDuration;
   const localPlaybackTime = !tableIsActive
     ? 0
-    : isRepeatingWithoutGap
-      ? (elapsedTableTime - tableDuration) % repeatDuration
-      : elapsedTableTime;
+    : activePlaybackPass
+      ? elapsedTableTime
+      : isRepeatingWithoutGap
+        ? (elapsedTableTime - tableDuration) % repeatDuration
+        : elapsedTableTime;
   const playbackPosition = getTableNotePosition(
     isRepeatingWithoutGap ? repeatedPlaybackRows : playbackRows,
     localPlaybackTime,
     secondsPerBeat,
     notesPerBeat,
   );
-  const currentDisplayNoteIndex = playbackPosition
-    ? isRepeatingWithoutGap
-      ? (() => {
-        const displayNoteIndices = notes
-          .map((_, index) => index)
-          .filter((index) => !nonRepeatingNoteIndices.includes(index));
-        const repeatedNoteCount = repeatedPlaybackNotes.length;
-        return playbackPosition.noteIndex < repeatedNoteCount
-          ? displayNoteIndices[playbackPosition.noteIndex]
-          : notes.length + playbackPosition.noteIndex - repeatedNoteCount;
-      })()
-      : playbackPosition.noteIndex < playbackNotes.length
-        ? audioToDisplayNoteIndices[playbackPosition.noteIndex]
+  const currentDisplayNoteIndex = !playbackPosition
+    ? -1
+    : activePlaybackPass
+      ? playbackPosition.noteIndex < activePlaybackNotes.length
+        ? activeAudioToDisplayNoteIndices[playbackPosition.noteIndex]
           ?? playbackPosition.noteIndex
-        : notes.length + playbackPosition.noteIndex - playbackNotes.length
-    : -1;
+        : renderedNotes.length + playbackPosition.noteIndex - activePlaybackNotes.length
+      : isRepeatingWithoutGap
+        ? (() => {
+          const displayNoteIndices = notes
+            .map((_, index) => index)
+            .filter((index) => !nonRepeatingNoteIndices.includes(index));
+          const repeatedNoteCount = repeatedPlaybackNotes.length;
+          return playbackPosition.noteIndex < repeatedNoteCount
+            ? displayNoteIndices[playbackPosition.noteIndex]
+            : notes.length + playbackPosition.noteIndex - repeatedNoteCount;
+        })()
+        : playbackPosition.noteIndex < activePlaybackNotes.length
+          ? activeAudioToDisplayNoteIndices[playbackPosition.noteIndex]
+            ?? playbackPosition.noteIndex
+          : renderedNotes.length + playbackPosition.noteIndex - activePlaybackNotes.length;
   const currentPosition = getTableNotePositionAtIndex(rows, currentDisplayNoteIndex);
   const currentRowIndex = currentPosition?.rowIndex ?? -1;
   const currentBeatIndex = currentPosition?.beatIndex ?? -1;
@@ -5114,9 +5186,11 @@ function NoteTable({
   const hasPlaybackPosition = tableIsActive && playbackTime > 0;
   const currentRepeat = !tableIsActive
     ? 0
-    : isRepeatingWithoutGap
-      ? Math.min(repeatCount, Math.floor((elapsedTableTime - tableDuration) / repeatDuration) + 2)
-      : 1;
+    : activePlaybackPass
+      ? activePlaybackPassIndex + 1
+      : isRepeatingWithoutGap
+        ? Math.min(repeatCount, Math.floor((elapsedTableTime - tableDuration) / repeatDuration) + 2)
+        : 1;
   const columnGroups = noTalam
     ? Array.from({ length: rows[0]?.length || 0 }, (_, index) => [index])
     : getColumnGroups(beats, cyclesPerRow, beatGroups);

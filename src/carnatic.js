@@ -103,6 +103,11 @@ function emptyNotesForUnits(units) {
   return result;
 }
 
+function normalizeTalamPhase(phaseUnits, talamUnits) {
+  if (!Number.isFinite(talamUnits) || talamUnits <= 0) return phaseUnits;
+  return ((phaseUnits % talamUnits) + talamUnits) % talamUnits;
+}
+
 function getTalamRepeatCount(notes, beats, notesPerBeat, cyclesPerRow, repeatToCompleteTalam) {
   if (!repeatToCompleteTalam) return 1;
   const rowUnits = beats * cyclesPerRow * Math.round(notesPerBeat * 4);
@@ -317,8 +322,8 @@ export function getTableDuration(
 
 function buildSectionSequenceContent(
   sections,
-  notesPerBeat,
   initialPhase,
+  talamUnits,
   applyGaps,
   includeLyrics,
   showGapMarkers = applyGaps,
@@ -331,18 +336,22 @@ function buildSectionSequenceContent(
   const nonRepeatingNoteIndices = [];
   const displayNonRepeatingNoteIndices = [];
   const audioToDisplayNoteIndices = [];
-  let phase = initialPhase;
+  let phaseUnits = Number.isFinite(talamUnits)
+    ? Math.round(initialPhase * talamUnits)
+    : initialPhase;
   let insertedGapCount = 0;
 
   for (const section of sections) {
-    const cellUnitsLimit = Math.round(notesPerBeat * 4);
-    const phaseUnits = Math.round(phase * cellUnitsLimit);
     const configuredGapUnits = Math.round(Math.max(0, Number(section.startNotesGap || 0)) * 4);
     const gapUnits = applyGaps
       ? Math.max(0, configuredGapUnits - phaseUnits)
       : 0;
     const displayGapStart = displayNotes.length;
-    const displayGapUnits = showGapMarkers ? configuredGapUnits : 0;
+    const displayGapUnits = showGapMarkers === "actual"
+      ? gapUnits
+      : showGapMarkers
+        ? configuredGapUnits
+        : 0;
     const displayGapTokens = emptyNotesForUnits(displayGapUnits);
     const gapTokens = emptyNotesForUnits(gapUnits);
     for (let gapIndex = 0; gapIndex < displayGapTokens.length; gapIndex += 1) {
@@ -358,7 +367,7 @@ function buildSectionSequenceContent(
       if (includeLyrics) lyrics.push("");
     }
     insertedGapCount += gapUnits / 4;
-    phase = (phase + gapUnits / cellUnitsLimit) % 1;
+    phaseUnits = normalizeTalamPhase(phaseUnits + gapUnits, talamUnits);
     notes.push(...section.notes);
     displayNotes.push(...section.notes);
     for (let noteIndex = 0; noteIndex < section.notes.length; noteIndex += 1) {
@@ -376,7 +385,7 @@ function buildSectionSequenceContent(
       (total, note) => total + noteDurationUnits(note),
       0,
     );
-    phase = (phase + noteUnits / (notesPerBeat * 4)) % 1;
+    phaseUnits = normalizeTalamPhase(phaseUnits + noteUnits, talamUnits);
   }
 
   return {
@@ -389,33 +398,65 @@ function buildSectionSequenceContent(
     displayNonRepeatingNoteIndices,
     audioToDisplayNoteIndices,
     insertedGapCount,
-    phase,
+    phase: Number.isFinite(talamUnits) && talamUnits > 0
+      ? phaseUnits / talamUnits
+      : phaseUnits,
   };
 }
 
-function getScheduledDurationBeats(
-  notes,
-  notesPerBeat,
+export function getTalamPhaseAfterSchedule(
+  schedule,
   beats,
-  cyclesPerRow,
-  repeatToCompleteTalam,
-  completeTalamWithEmptyNotes,
-  nonRepeatingNoteIndices = [],
+  hasPlaybackSequence,
+  initialPhaseState = {},
 ) {
-  const rows = buildTalamRows(
-    notes,
-    beats,
-    notesPerBeat,
-    cyclesPerRow,
-    repeatToCompleteTalam,
-    completeTalamWithEmptyNotes,
-    nonRepeatingNoteIndices,
+  let sequencePhase = initialPhaseState.sequence || 0;
+  const tablePhases = new Map(
+    Object.entries(initialPhaseState.byNotesPerBeat || {})
+      .map(([notesPerBeat, phase]) => [Number(notesPerBeat), phase]),
   );
-  const durationUnits = rows.flat(2).reduce(
-    (total, note) => total + noteDurationUnits(note),
-    0,
-  );
-  return durationUnits / (notesPerBeat * 4);
+
+  for (const table of schedule) {
+    if (table.noTalam) continue;
+    const notesPerBeat = Number(table.notesPerBeat);
+    const talamUnits = beats * Math.round(notesPerBeat * 4);
+    if (!Number.isFinite(talamUnits) || talamUnits <= 0) continue;
+
+    const phase = hasPlaybackSequence
+      ? sequencePhase
+      : tablePhases.get(notesPerBeat) || 0;
+    const repeatedNotes = table.notes.filter(
+      (_, index) => !table.nonRepeatingNoteIndices?.includes(index),
+    );
+    const firstPassUnits = table.notes.reduce(
+      (total, note) => total + noteDurationUnits(note),
+      0,
+    );
+    const repeatedUnits = repeatedNotes.reduce(
+      (total, note) => total + noteDurationUnits(note),
+      0,
+    );
+    const phaseUnits = normalizeTalamPhase(
+      Math.round(phase * talamUnits)
+        + firstPassUnits
+        + Math.max(0, (table.repeatCount || 1) - 1) * repeatedUnits,
+      talamUnits,
+    );
+    const nextPhase = phaseUnits / talamUnits;
+
+    if (hasPlaybackSequence) {
+      sequencePhase = nextPhase;
+    } else {
+      tablePhases.set(notesPerBeat, nextPhase);
+    }
+  }
+
+  return hasPlaybackSequence
+    ? { ...initialPhaseState, sequence: sequencePhase }
+    : {
+      ...initialPhaseState,
+      byNotesPerBeat: Object.fromEntries(tablePhases),
+    };
 }
 
 export function getSourceNoteIndex(noteIndex, notes, nonRepeatingNoteIndices = [], repeats = false) {
@@ -459,14 +500,18 @@ export function buildTableSchedule(
   repeatToCompleteTalam = true,
   completeTalamWithEmptyNotes = false,
   excludedPartKeys = [],
+  initialPhaseState = {},
+  showActualGapMarkers = false,
 ) {
   let tableStartTime = 0;
   let talamStartTime = 0;
-  const sequencePhaseByNotesPerBeat = new Map();
+  const sequencePhaseByNotesPerBeat = new Map(
+    Object.entries(initialPhaseState.byNotesPerBeat || {})
+      .map(([notesPerBeat, phase]) => [Number(notesPerBeat), phase]),
+  );
   const entries = playbackSequence?.length
     ? (() => {
-      let phase = 0;
-      let hasPreviousPlayableStep = false;
+      let phase = initialPhaseState.sequence || 0;
       return playbackSequence.flatMap((step, stepIndex) => {
         const sectionIds = step.sectionIds?.length
           ? step.sectionIds
@@ -481,33 +526,22 @@ export function buildTableSchedule(
           && selectedSections.every((section) => section.noTalam);
         const repeatCount = Math.max(1, step.repeatCount || 1);
         const notesPerBeat = noTalam ? 1 : Math.max(0.5, Number(step.notesPerBeat || 1));
+        const talamUnits = noTalam ? null : beats * Math.round(notesPerBeat * 4);
         const partKey = String(step.id ?? `step-${stepIndex}`);
         const repetitions = expandRepeats ? repeatCount : 1;
-        const startPhase = phase;
         const generatedEntries = [];
 
         for (let repeatIndex = 0; repeatIndex < repetitions; repeatIndex += 1) {
-          const iterationStartPhase = phase;
           const content = buildSectionSequenceContent(
             selectedSections,
-            notesPerBeat,
             noTalam ? 0 : phase,
-            repeatIndex === 0 && !hasPreviousPlayableStep,
-            hasLyrics,
+            talamUnits,
             true,
+            hasLyrics,
+            showActualGapMarkers ? "actual" : true,
           );
           if (!noTalam && !excludedPartKeys.includes(partKey)) {
-            phase = (
-              iterationStartPhase + getScheduledDurationBeats(
-                content.notes,
-                notesPerBeat,
-                beats,
-                cyclesPerRow,
-                repeatToCompleteTalam,
-                completeTalamWithEmptyNotes,
-                content.nonRepeatingNoteIndices,
-              )
-            ) % 1;
+            phase = content.phase;
           }
           generatedEntries.push({
             sectionIndex: selectedSections.length
@@ -544,44 +578,21 @@ export function buildTableSchedule(
         }
 
         if (
-          !excludedPartKeys.includes(partKey)
-          && selectedSections.some((section) => section.notes?.length)
-        ) {
-          hasPreviousPlayableStep = true;
-        }
-
-        if (
           !noTalam
           && !expandRepeats
           && repeatCount > 1
           && !excludedPartKeys.includes(partKey)
         ) {
-          const firstEntry = generatedEntries[0];
-          const repeatNotes = firstEntry.notes.filter(
-            (_, index) => !firstEntry.nonRepeatingNoteIndices.includes(index),
-          );
-          const talamBeats = noTalam ? 1 : beats;
-          const talamCycles = noTalam ? 1 : cyclesPerRow;
-          const repeatTalam = noTalam ? false : repeatToCompleteTalam;
-          const completeTalam = noTalam ? false : completeTalamWithEmptyNotes;
-          const firstDuration = getScheduledDurationBeats(
-            firstEntry.notes,
-            notesPerBeat,
-            talamBeats,
-            talamCycles,
-            repeatTalam,
-            completeTalam,
-            firstEntry.nonRepeatingNoteIndices,
-          );
-          const repeatDuration = getScheduledDurationBeats(
-            repeatNotes,
-            notesPerBeat,
-            talamBeats,
-            talamCycles,
-            repeatTalam,
-            completeTalam,
-          );
-          phase = (startPhase + firstDuration + (repeatCount - 1) * repeatDuration) % 1;
+          for (let repeatIndex = 1; repeatIndex < repeatCount; repeatIndex += 1) {
+            phase = buildSectionSequenceContent(
+              selectedSections,
+              phase,
+              talamUnits,
+              true,
+              hasLyrics,
+              false,
+            ).phase;
+          }
         }
         return generatedEntries;
       }).filter((entry) => entry.sectionIndex >= 0 && entry.notes.length);
@@ -597,29 +608,22 @@ export function buildTableSchedule(
       return variants.map(({ notesPerBeat, tableIndex }) => {
         const phaseKey = notesPerBeat;
         const phase = sequencePhaseByNotesPerBeat.get(phaseKey) || 0;
+        const talamUnits = section.noTalam
+          ? null
+          : beats * Math.round(notesPerBeat * 4);
         const content = buildSectionSequenceContent(
           [section],
-          notesPerBeat,
           section.noTalam ? 0 : phase,
+          talamUnits,
           true,
           Boolean(section.lyrics?.length),
+          showActualGapMarkers ? "actual" : true,
         );
         const partKey = section.noTalam
           ? `section-${section.id ?? sectionIndex}-no-talam`
           : `table-${tableIndex}`;
         if (!section.noTalam && !excludedPartKeys.includes(partKey)) {
-          sequencePhaseByNotesPerBeat.set(
-            phaseKey,
-            (phase + getScheduledDurationBeats(
-              content.notes,
-              notesPerBeat,
-              beats,
-              cyclesPerRow,
-              repeatToCompleteTalam,
-              completeTalamWithEmptyNotes,
-              content.nonRepeatingNoteIndices,
-            )) % 1,
-          );
+          sequencePhaseByNotesPerBeat.set(phaseKey, content.phase);
         }
         return {
           sectionIndex,
