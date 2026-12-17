@@ -18,6 +18,7 @@ function normalizeExerciseSections(exercise) {
       lyrics: Array.isArray(section.lyrics)
         ? section.lyrics
         : parseLyrics(section.lyrics || ""),
+      gamakam: section.gamakam || "",
     }));
   }
   return [
@@ -32,6 +33,7 @@ function normalizeExerciseSections(exercise) {
       lyrics: Array.isArray(exercise.lyrics)
         ? exercise.lyrics
         : parseLyrics(exercise.lyrics || ""),
+      gamakam: exercise.gamakam || "",
     },
   ];
 }

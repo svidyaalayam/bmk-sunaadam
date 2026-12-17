@@ -10,6 +10,7 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
+import { playSwara } from "./carnaticAudio";
 
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
@@ -400,7 +401,11 @@ function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrum
 }
 
 function scheduleNote(context, output, frequency, start, duration, volume, instrument) {
-  const isSustained = ["flute", "violin", "nadaswaram"].includes(instrument);
+  if (playSwara(context, output, frequency, start, duration, volume, instrument)) {
+    return;
+  }
+
+  const isSustained = ["nadaswaram"].includes(instrument);
   const end = start + Math.max(duration, isSustained ? 0.2 : 0.12);
   const attack = isSustained ? Math.min(0.06, (end - start) * 0.25) : 0.015;
   const release = isSustained ? Math.min(0.1, (end - start) * 0.3) : 0.06;

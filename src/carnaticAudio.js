@@ -18,11 +18,131 @@ const NUMBERED_SWARA_INTERVALS = {
 
 export const CARNATIC_INSTRUMENTS = [
   { id: "veena", label: "Indian Veena" },
-  { id: "flute", label: "Indian Flute" },
+  { id: "flute", label: "Indian Flute (Venu)" },
   { id: "violin", label: "Indian Violin" },
   { id: "nadaswaram", label: "Nadaswaram" },
   { id: "piano", label: "Piano" },
 ];
+
+export const INST = {
+  venu:   { sh: 12, w: "sine",     h2: 0.16, br: 0.045, fs: 2800, fe: 2400, fd: 0.15, q: 1.2, att: 0.055, sus: 0.92, gap: 0.92, vib: 6 },
+  veena:  { sh: 0,  w: "sawtooth", h2: 0,    br: 0,     fs: 3200, fe: 650,  fd: 0.35, q: 4.5, att: 0.012, sus: 0.48, gap: 0.96, vib: 0 },
+  violin: { sh: 0,  w: "sawtooth", h2: 0,    br: 0,     fs: 1400, fe: 1700, fd: 0.40, q: 2.2, att: 0.110, sus: 0.95, gap: 0.94, vib: 10 },
+};
+
+const noiseBufferCache = new WeakMap();
+
+function getBreathNoiseBuffer(ctx) {
+  let bBuf = noiseBufferCache.get(ctx);
+  if (!bBuf) {
+    bBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.5), ctx.sampleRate);
+    const bDat = bBuf.getChannelData(0);
+    for (let i = 0; i < bDat.length; i++) bDat[i] = Math.random() * 2 - 1;
+    noiseBufferCache.set(ctx, bBuf);
+  }
+  return bBuf;
+}
+
+export function resolveInstKey(instrument) {
+  if (instrument === "flute") return "venu";
+  return instrument;
+}
+
+export function playSwara(ctx, output, baseFrequency, st, dur, volume, instrument, gamakamAmount = 0) {
+  const type = resolveInstKey(instrument);
+  const cfg = INST[type];
+  if (!cfg) return null;
+
+  const freq = baseFrequency * 2 ** (cfg.sh / 12);
+  const len = Math.max(0.08, dur * cfg.gap);
+  const end = st + len;
+  const vol = Math.max(volume, 0.0001);
+
+  const osc = ctx.createOscillator();
+  const flt = ctx.createBiquadFilter();
+  const gn = ctx.createGain();
+  const nodes = [osc];
+
+  // 1. Main oscillator & tone-shaping filter
+  osc.type = cfg.w;
+  osc.frequency.setValueAtTime(freq, st);
+  flt.type = "lowpass";
+  flt.Q.value = cfg.q;
+  flt.frequency.setValueAtTime(cfg.fs, st);
+  flt.frequency.exponentialRampToValueAtTime(cfg.fe, st + Math.min(cfg.fd, len));
+
+  // 2. Second harmonic (adds bamboo edge to Venu)
+  let osc2 = null;
+  if (cfg.h2 > 0) {
+    osc2 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(freq * 2, st);
+    g2.gain.value = cfg.h2;
+    osc2.connect(g2);
+    g2.connect(flt);
+    osc2.start(st);
+    osc2.stop(end);
+    nodes.push(osc2);
+  }
+
+  // 3. Band-pass filtered white noise (blowhole breath puff for Venu)
+  let bg = null;
+  if (cfg.br > 0) {
+    const ns = ctx.createBufferSource();
+    const bf = ctx.createBiquadFilter();
+    bg = ctx.createGain();
+    ns.buffer = getBreathNoiseBuffer(ctx);
+    bf.type = "bandpass";
+    bf.frequency.value = freq * 2.5;
+    bf.Q.value = 3;
+    bg.gain.setValueAtTime(0.001, st);
+    bg.gain.exponentialRampToValueAtTime(Math.max(0.001, cfg.br * 2.2 * vol), st + Math.min(0.03, len * 0.35));
+    if (len > 0.18) {
+      bg.gain.exponentialRampToValueAtTime(Math.max(0.001, cfg.br * 0.5 * vol), st + 0.18);
+    }
+    bg.gain.exponentialRampToValueAtTime(0.001, end);
+    ns.connect(bf);
+    bf.connect(bg);
+    bg.connect(output);
+    ns.start(st);
+    ns.stop(end);
+    nodes.push(ns);
+  }
+
+  // 4. LFO pitch modulation (finger/breath vibrato for Violin & Venu)
+  const vibDepth = cfg.vib + (gamakamAmount > 0 ? gamakamAmount * 0.6 : 0);
+  if (vibDepth > 0) {
+    const lfo = ctx.createOscillator();
+    const lg = ctx.createGain();
+    lfo.frequency.value = 5.8;
+    lg.gain.setValueAtTime(0, st);
+    lg.gain.linearRampToValueAtTime(vibDepth, st + dur * 0.72);
+    lfo.connect(lg);
+    lg.connect(osc.detune);
+    if (osc2) lg.connect(osc2.detune);
+    lfo.start(st);
+    lfo.stop(end);
+    nodes.push(lfo);
+  }
+
+  // 5. Amplitude envelope (pluck vs. breath/bow swell)
+  const pk = Math.max(0.001, (type === "venu" ? 0.34 : 0.38) * vol);
+  const att = Math.min(cfg.att, len * 0.45);
+  const susAt = Math.max(st + att + 0.002, st + len * 0.82);
+  gn.gain.setValueAtTime(0.001, st);
+  gn.gain.exponentialRampToValueAtTime(pk, st + att);
+  gn.gain.exponentialRampToValueAtTime(Math.max(0.001, pk * cfg.sus), susAt);
+  gn.gain.exponentialRampToValueAtTime(0.001, end);
+
+  osc.connect(flt);
+  flt.connect(gn);
+  gn.connect(output);
+  osc.start(st);
+  osc.stop(end);
+
+  return { gain: gn, extraGain: bg, nodes, end };
+}
 
 function getShruthiFrequency(shruthi) {
   const [, octave, noteName] = shruthi.match(/^(lower|normal|higher)-(.+)$/) || [];
@@ -73,6 +193,10 @@ export function createCarnaticAudio() {
       } else {
         voice.gain.gain.setValueAtTime(voice.gain.gain.value, fadeStart);
         voice.gain.gain.linearRampToValueAtTime(0.0001, stopAt);
+      }
+      if (voice.extraGain) {
+        voice.extraGain.gain.cancelScheduledValues(fadeStart);
+        voice.extraGain.gain.setTargetAtTime(0.0001, fadeStart, 0.008);
       }
       voice.nodes.forEach((node) => {
         try {
@@ -127,7 +251,22 @@ export function createCarnaticAudio() {
       : Number((swaraIntervals || DEFAULT_SWARA_INTERVALS)[swara]);
     if (!Number.isFinite(interval)) return;
     const frequency = getShruthiFrequency(shruthi) * 2 ** ((interval + octaveOffset) / 12);
-    const isSustained = ["flute", "violin", "nadaswaram"].includes(instrument);
+    const swaraVoice = playSwara(
+      audioContext,
+      getMasterGain(),
+      frequency,
+      start,
+      duration,
+      volume,
+      instrument,
+      gamakamAmount,
+    );
+    if (swaraVoice) {
+      activeVoices.push(swaraVoice);
+      return;
+    }
+
+    const isSustained = ["nadaswaram"].includes(instrument);
     const end = start + Math.max(duration, isSustained ? 0.2 : 0.12);
     const attack = isSustained ? Math.min(0.06, (end - start) * 0.25) : 0.015;
     const release = isSustained ? Math.min(0.1, (end - start) * 0.3) : 0.06;

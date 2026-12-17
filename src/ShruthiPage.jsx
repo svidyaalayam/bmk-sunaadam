@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
-import { createShruthiBox } from "./shruthiAudio";
+import { ShruthiDroneCard, useShruthiDrone } from "./ShruthiDroneControl";
 import { useAuth } from "./auth";
 import AccountMenu from "./AccountMenu";
 import {
@@ -126,33 +126,16 @@ export default function ShruthiPage() {
   };
 
   // 6. Optional Shruthi Box (Tanpura Drone)
-  const [dronePlaying, setDronePlaying] = useState(false);
-  const [droneNote, setDroneNote] = useState("pa");
-  const shruthiBoxRef = useRef(null);
-
-  useEffect(() => {
-    const box = createShruthiBox();
-    shruthiBoxRef.current = box;
-    return () => box.close();
-  }, []);
-
-  const toggleDrone = async () => {
-    if (dronePlaying) {
-      shruthiBoxRef.current?.stop();
-      setDronePlaying(false);
-    } else {
-      try {
-        const noteName = shruthi.split("-").slice(1).join("-");
-        const idx = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].indexOf(noteName);
-        if (idx >= 0) {
-          await shruthiBoxRef.current?.play(idx, droneNote);
-          setDronePlaying(true);
-        }
-      } catch {
-        // ignore
-      }
-    }
-  };
+  const {
+    dronePlaying,
+    droneBusy,
+    droneNote,
+    shruthiVolume,
+    droneError,
+    toggleDrone,
+    changeDroneNote,
+    changeVolume,
+  } = useShruthiDrone({ shruthi });
 
   // Format pitch status and bar position
   const isLocked = detectedPitch?.isLocked ?? false;
@@ -544,44 +527,16 @@ export default function ShruthiPage() {
       </section>
 
       {/* Tanpura Drone Drawer */}
-      <section className="tuner-tanpura-card" aria-label="Shruthi box drone">
-        <div className="tanpura-header">
-          <div>
-            <h4 className="tanpura-title">Shruthi Drone (Tanpura)</h4>
-            <p className="tanpura-desc">Play a continuous drone in your selected Shruthi while practicing.</p>
-          </div>
-          <button
-            type="button"
-            className={`tanpura-toggle-button ${dronePlaying ? "playing" : ""}`}
-            onClick={toggleDrone}
-          >
-            {dronePlaying ? "Stop Drone" : "Start Drone"}
-          </button>
-        </div>
-
-        <div className="drone-options-compact">
-          {[
-            ["pa", "Pa (Panchamam)"],
-            ["ma", "Ma (Madhyamam)"],
-            ["ni", "Ni (Nishadham)"],
-            ["null", "Tonic (Sa only)"],
-          ].map(([val, label]) => (
-            <label
-              key={val}
-              className={`drone-option-pill ${droneNote === val ? "selected" : ""}`}
-            >
-              <input
-                type="radio"
-                name="droneNote"
-                value={val}
-                checked={droneNote === val}
-                onChange={() => setDroneNote(val)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-      </section>
+      <ShruthiDroneCard
+        dronePlaying={dronePlaying}
+        droneBusy={droneBusy}
+        droneNote={droneNote}
+        shruthiVolume={shruthiVolume}
+        droneError={droneError}
+        onToggleDrone={toggleDrone}
+        onChangeDroneNote={changeDroneNote}
+        onChangeVolume={changeVolume}
+      />
     </main>
   );
 }

@@ -20,7 +20,7 @@ import {
   resolveExerciseDefaultBpm,
 } from "./carnatic";
 import { CARNATIC_INSTRUMENTS, createCarnaticAudio } from "./carnaticAudio";
-import { createShruthiBox, SHRUTHI_NOTES } from "./shruthiAudio";
+import { ShruthiDroneCard, useShruthiDrone } from "./ShruthiDroneControl";
 import { RECORDING_PRESETS } from "./useScreenRecorder";
 import {
   createLessonVideo,
@@ -153,11 +153,20 @@ export default function CarnaticPage() {
   const [noteVolume, setNoteVolume] = useState(100);
   const [bpm, setBpm] = useState(40);
   const [bpmInput, setBpmInput] = useState("40");
-  const [shruthiDrone, setShruthiDrone] = useState("pa");
-  const [shruthiActiveIndex, setShruthiActiveIndex] = useState(-1);
-  const [shruthiError, setShruthiError] = useState("");
-  const [shruthiVolume, setShruthiVolume] = useState(14);
-  const shruthiBoxRef = useRef(null);
+  const {
+    shruthiBoxRef,
+    dronePlaying,
+    droneBusy,
+    droneNote: shruthiDrone,
+    shruthiVolume,
+    droneError: shruthiError,
+    toggleDrone,
+    changeDroneNote,
+    changeVolume: setShruthiVolume,
+  } = useShruthiDrone({
+    shruthi,
+    getContext: () => audioRef.current?.getAudioContext(),
+  });
 
   useEffect(() => {
     if (user?.defaultShruthi) setShruthi(user.defaultShruthi);
@@ -446,60 +455,14 @@ export default function CarnaticPage() {
 
   // Ref to the exercise-card DOM element for cropped recording
   const exerciseCardRef = useRef(null);
-  // Initialize Carnatic audio and Shruthi box sharing the same AudioContext
+  // Initialize Carnatic audio (Shruthi box shares the same AudioContext via useShruthiDrone)
   useEffect(() => {
     const audio = createCarnaticAudio();
     audioRef.current = audio;
-    const box = createShruthiBox({ getContext: () => audio.getAudioContext() });
-    shruthiBoxRef.current = box;
-    box.setVolume(shruthiVolume / 100);
     return () => {
       audio.close();
-      box.close();
     };
   }, []);
-
-  // Update volume when slider changes
-  useEffect(() => {
-    shruthiBoxRef.current?.setVolume(shruthiVolume / 100);
-  }, [shruthiVolume]);
-
-  // If shruthi pitch changes while playing, restart with new pitch
-  useEffect(() => {
-    if (shruthiActiveIndex >= 0) {
-      chooseShruthiNote(shruthiNoteIndex());
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shruthi]);
-
-  async function chooseShruthiNote(index) {
-    try {
-      setShruthiError("");
-      await shruthiBoxRef.current.play(index, shruthiDrone);
-      setShruthiActiveIndex(index);
-    } catch (caught) {
-      setShruthiError(caught instanceof Error ? caught.message : "Could not start the shruthi box.");
-    }
-  }
-
-  function stopShruthi() {
-    shruthiBoxRef.current?.stop();
-    setShruthiActiveIndex(-1);
-  }
-
-  function changeDrone(nextDrone) {
-    setShruthiDrone(nextDrone);
-    if (shruthiActiveIndex < 0) return;
-    // restart playback with new drone
-    chooseShruthiNote(shruthiActiveIndex);
-  }
-
-  // Derive SHRUTHI_NOTES index from the existing shruthi pitch value (e.g. "normal-G#" → 8)
-  function shruthiNoteIndex() {
-    const noteName = shruthi.split("-").slice(1).join("-"); // handles "normal-C#", "lower-G#" etc.
-    const idx = SHRUTHI_NOTES.findIndex((n) => n.name === noteName);
-    return idx >= 0 ? idx : 0;
-  }
 
   async function reloadCurriculum({ signal, preserveSelection = false } = {}) {
     const response = await fetch("/api/curriculum/", {
@@ -1363,6 +1326,7 @@ export default function CarnaticPage() {
         composerName: currentExercise.composerName || "",
         notes: currentExercise.notes,
         lyrics: currentExercise.lyrics,
+        gamakam: currentExercise.gamakam || "",
         talamName: currentTalam?.name || currentExercise.talamName,
         ragamName: selectedRagam?.name || currentExercise.ragamName,
         repeatToCompleteTalam,
@@ -3671,53 +3635,6 @@ export default function CarnaticPage() {
             </select>
           </label>
 
-          <label className="curriculum-select shruthi-drone-select">
-            <span className="control-label">Drone</span>
-            <select
-              value={shruthiDrone}
-              onChange={(event) => changeDrone(event.target.value)}
-              aria-label="Shruthi drone note"
-            >
-              <option value="pa">Pa</option>
-              <option value="ma">Ma</option>
-              <option value="ni">Ni</option>
-              <option value="null">Null</option>
-            </select>
-          </label>
-
-          <div className="shruthi-action-group">
-            <span className="control-label">Play Shruthi</span>
-            {shruthiActiveIndex >= 0 ? (
-              <button type="button" className="shruthi-stop-btn" onClick={stopShruthi}>
-                Stop Shruthi
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="shruthi-play-btn"
-                onClick={() => chooseShruthiNote(shruthiNoteIndex())}
-              >
-                Play Shruthi
-              </button>
-            )}
-          </div>
-
-          <label className="curriculum-select volume-select shruthi-volume-select">
-            <span className="control-label">
-              <span>Shruthi Vol</span>
-              <span className="slider-value-pill">{shruthiVolume}%</span>
-            </span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value={shruthiVolume}
-              aria-label="Shruthi volume"
-              onChange={(event) => setShruthiVolume(Number(event.target.value))}
-            />
-          </label>
-
           <label className="curriculum-select instrument-select">
             <span className="control-label">Instrument</span>
             <select
@@ -3749,9 +3666,19 @@ export default function CarnaticPage() {
               onChange={(event) => setNoteVolume(Number(event.target.value))}
             />
           </label>
-
-          {shruthiError && <span className="shruthi-error">{shruthiError}</span>}
         </div>
+
+        <ShruthiDroneCard
+          className="carnatic-drone-card"
+          dronePlaying={dronePlaying}
+          droneBusy={droneBusy}
+          droneNote={shruthiDrone}
+          shruthiVolume={shruthiVolume}
+          droneError={shruthiError}
+          onToggleDrone={toggleDrone}
+          onChangeDroneNote={changeDroneNote}
+          onChangeVolume={setShruthiVolume}
+        />
 
         <div className="export-controls-row">
           <div className="recording-source-controls">
@@ -4400,6 +4327,7 @@ function getExerciseSections(exercise, selectedRagam = null) {
             : selectedRagam?.swaraIntervals || exercise.swaraIntervals,
       notes: parseCarnaticNotes(section.notes),
       lyrics: parseLyrics(section.lyrics),
+      gamakam: section.gamakam || "",
     }));
   }
   return [{
@@ -4408,6 +4336,7 @@ function getExerciseSections(exercise, selectedRagam = null) {
     noTalam: false,
     notes: parseCarnaticNotes(exercise.notes),
     lyrics: parseLyrics(exercise.lyrics),
+    gamakam: exercise.gamakam || "",
   }];
 }
 

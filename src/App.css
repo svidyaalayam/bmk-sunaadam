@@ -4517,6 +4517,35 @@ td {
   color: #7a6a58;
 }
 
+.tanpura-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.tanpura-volume-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 150px;
+}
+
+.tanpura-volume-control input[type="range"] {
+  width: 100%;
+  accent-color: #c4552a;
+}
+
+.tanpura-error {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #b42318;
+}
+
+.carnatic-drone-card {
+  margin-top: 14px;
+}
+
 .tanpura-toggle-button {
   padding: 8px 18px;
   border-radius: 999px;

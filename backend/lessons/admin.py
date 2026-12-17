@@ -130,6 +130,7 @@ class ExerciseSectionInline(admin.StackedInline):
         "start_notes_gap",
         "notes",
         "lyrics",
+        "gamakam",
         "position",
     )
 
@@ -332,6 +333,7 @@ def _exercise_to_export_dict(exercise):
         "description": exercise.description,
         "notes": exercise.notes,
         "lyrics": exercise.lyrics,
+        "gamakam": exercise.gamakam,
         "position": exercise.position,
         "note_duration_fixed": exercise.note_duration_fixed,
         "repeat_to_complete_talam": exercise.repeat_to_complete_talam,
@@ -350,6 +352,7 @@ def _exercise_to_export_dict(exercise):
                 "start_notes_gap": format_half_step_number(s.start_notes_gap),
                 "notes": s.notes,
                 "lyrics": s.lyrics,
+                "gamakam": s.gamakam,
                 "position": s.position,
             }
             for s in sections
@@ -399,6 +402,7 @@ def _import_exercise_from_dict(data):
         description=data.get("description", ""),
         notes=data.get("notes", ""),
         lyrics=data.get("lyrics", ""),
+        gamakam=data.get("gamakam", ""),
         position=data.get("position", 0),
         note_duration_fixed=data.get("note_duration_fixed", False),
         repeat_to_complete_talam=data.get("repeat_to_complete_talam", True),
@@ -429,6 +433,7 @@ def _import_exercise_from_dict(data):
             start_notes_gap=sec_data.get("start_notes_gap", 0),
             notes=sec_data.get("notes", ""),
             lyrics=sec_data.get("lyrics", ""),
+            gamakam=sec_data.get("gamakam", ""),
             position=sec_data.get("position", 0),
         )
         section_title_to_id[sec.title.strip().lower()] = sec.id

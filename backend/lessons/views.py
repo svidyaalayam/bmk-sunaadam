@@ -181,6 +181,7 @@ def redacted_exercise_dict(exercise, access_status="none"):
         "description": exercise.description,
         "notes": "",
         "lyrics": "",
+        "gamakam": "",
         "sessionId": exercise.session_id,
         "talamId": exercise.talam_id,
         "talamBeats": exercise.talam.beats,

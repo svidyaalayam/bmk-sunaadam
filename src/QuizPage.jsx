@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import { createCarnaticAudio } from "./carnaticAudio";
-import { createShruthiBox, SHRUTHI_NOTES } from "./shruthiAudio";
+import { ShruthiDroneCard, useShruthiDrone } from "./ShruthiDroneControl";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
 import { ALL_MELAKARTAS } from "./melakartaData";
 import {
@@ -30,11 +30,6 @@ function getStoredShruthi() {
   } catch {
     return "normal-G";
   }
-}
-
-function getShruthiIndex(shruthi) {
-  const noteName = shruthi.split("-").slice(1).join("-");
-  return SHRUTHI_NOTES.findIndex((note) => note.name === noteName);
 }
 
 function getRagamChoiceId(ragam) {
@@ -100,7 +95,6 @@ function JathiChoiceGrid({ selectedId, onSelect, disabled = false }) {
 export default function QuizPage() {
   const { user, loading: authLoading, authError } = useAuth();
   const audioRef = useRef(null);
-  const droneRef = useRef(null);
   const playbackTimerRef = useRef(null);
   const playbackIdRef = useRef(0);
   const previousNoteIdRef = useRef(null);
@@ -109,9 +103,20 @@ export default function QuizPage() {
   const talamStartedAtRef = useRef(0);
   const talamElapsedRef = useRef(0);
   const [shruthi, setShruthi] = useState(getStoredShruthi);
-  const [dronePlaying, setDronePlaying] = useState(false);
-  const [droneNote, setDroneNote] = useState("pa");
-  const [droneBusy, setDroneBusy] = useState(false);
+  const {
+    dronePlaying,
+    droneBusy,
+    droneNote,
+    shruthiVolume,
+    droneError,
+    stopDrone,
+    toggleDrone,
+    changeDroneNote,
+    changeVolume,
+  } = useShruthiDrone({
+    shruthi,
+    getContext: () => audioRef.current?.getAudioContext(),
+  });
   const [game, setGame] = useState(null);
   const [question, setQuestion] = useState(null);
   const [phase, setPhase] = useState("answering");
@@ -143,9 +148,8 @@ export default function QuizPage() {
   useEffect(() => {
     if (authLoading || !user?.id) return undefined;
     const audio = createCarnaticAudio();
-    const drone = createShruthiBox({ getContext: () => audio.getAudioContext() });
     const stopAudio = () => {
-      drone.stop();
+      stopDrone();
       audio.stop();
     };
     const handlePageHide = () => {
@@ -155,11 +159,9 @@ export default function QuizPage() {
         playbackTimerRef.current = null;
       }
       stopAudio();
-      setDronePlaying(false);
       setAudioBusy(false);
     };
     audioRef.current = audio;
-    droneRef.current = drone;
     window.addEventListener("pagehide", handlePageHide);
     return () => {
       window.removeEventListener("pagehide", handlePageHide);
@@ -170,7 +172,7 @@ export default function QuizPage() {
       stopAudio();
       audio.close();
     };
-  }, [authLoading, user?.id]);
+  }, [authLoading, user?.id, stopDrone]);
 
   useEffect(() => {
     if (user?.defaultShruthi) setShruthi(user.defaultShruthi);
@@ -359,57 +361,13 @@ export default function QuizPage() {
     }
   }
 
-  function startDrone(selectedShruthi = shruthi, selectedDroneNote = droneNote) {
-    const drone = droneRef.current;
-    const index = getShruthiIndex(selectedShruthi);
-    if (!drone || index < 0) return Promise.reject(new Error("Select a valid Shruthi."));
-    return drone.play(index, selectedDroneNote);
-  }
-
-  async function toggleDrone() {
-    setAudioError("");
-    if (dronePlaying) {
-      droneRef.current?.stop();
-      setDronePlaying(false);
-      return;
-    }
-
-    setDroneBusy(true);
-    try {
-      await startDrone();
-      setDronePlaying(true);
-    } catch (error) {
-      setAudioError(error instanceof Error ? error.message : "Could not start the Shruthi drone.");
-    } finally {
-      setDroneBusy(false);
-    }
-  }
-
-  async function handleDroneNoteChange(value) {
-    setDroneNote(value);
-    if (dronePlaying) {
-      try {
-        await startDrone(shruthi, value);
-      } catch (error) {
-        setAudioError(error instanceof Error ? error.message : "Could not change the Shruthi drone.");
-      }
-    }
-  }
-
-  async function handleShruthiChange(event) {
+  function handleShruthiChange(event) {
     const value = event.target.value;
     setShruthi(value);
     try {
       localStorage.setItem("carnatic_tuner_shruthi", value);
     } catch {
       // The selected Shruthi still works for this page when storage is unavailable.
-    }
-    if (dronePlaying) {
-      try {
-        await startDrone(value);
-      } catch (error) {
-        setAudioError(error instanceof Error ? error.message : "Could not change the Shruthi drone.");
-      }
     }
   }
 
@@ -710,44 +668,17 @@ export default function QuizPage() {
           </select>
         </label>
       </section>
-      <section className="tuner-tanpura-card quiz-drone-card" aria-label="Shruthi box drone">
-        <div className="tanpura-header">
-          <div>
-            <h4 className="tanpura-title">Shruthi Drone (Tanpura)</h4>
-            <p className="tanpura-desc">Play a continuous drone in your selected Shruthi while practicing.</p>
-          </div>
-          <button
-            type="button"
-            className={`tanpura-toggle-button ${dronePlaying ? "playing" : ""}`}
-            onClick={toggleDrone}
-            disabled={droneBusy}
-          >
-            {droneBusy ? "Starting…" : dronePlaying ? "Stop Drone" : "Start Drone"}
-          </button>
-        </div>
-        <div className="drone-options-compact">
-          {[
-            ["pa", "Pa (Panchamam)"],
-            ["ma", "Ma (Madhyamam)"],
-            ["ni", "Ni (Nishadham)"],
-            ["null", "Tonic (Sa only)"],
-          ].map(([value, label]) => (
-            <label
-              key={value}
-              className={`drone-option-pill ${droneNote === value ? "selected" : ""}`}
-            >
-              <input
-                type="radio"
-                name="quizDroneNote"
-                value={value}
-                checked={droneNote === value}
-                onChange={() => handleDroneNoteChange(value)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-      </section>
+      <ShruthiDroneCard
+        className="quiz-drone-card"
+        dronePlaying={dronePlaying}
+        droneBusy={droneBusy}
+        droneNote={droneNote}
+        shruthiVolume={shruthiVolume}
+        droneError={droneError}
+        onToggleDrone={toggleDrone}
+        onChangeDroneNote={changeDroneNote}
+        onChangeVolume={changeVolume}
+      />
 
       {audioError && <p className="quiz-error" role="alert">{audioError}</p>}
 
