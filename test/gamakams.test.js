@@ -137,3 +137,21 @@ test("scheduleLegatoPitchCurve transitions smoothly across '-' lyric continuatio
   assert.equal(ramps[1].val, 293.66);
   assert.equal(ramps[2].val, 261.63);
 });
+
+test("combined playback part uses notes as lyric tokens for sections without lyrics", () => {
+  const sections = [
+    { id: 1, title: "Pallavi-01", notes: parseCarnaticNotes("S R G M"), lyrics: ["sa", "-", "ga", "ma"] },
+    { id: 2, title: "Mukthayi Swaram-01", notes: parseCarnaticNotes("P D N S+"), lyrics: [] },
+  ];
+  const schedule = buildTableSchedule(
+    sections,
+    4,
+    [true, false, false, false],
+    60,
+    [{ id: "step-1", name: "Combined", sectionIds: [1, 2], notesPerBeat: 1, repeatCount: 1 }],
+  );
+
+  assert.equal(schedule.length, 1);
+  assert.deepEqual(schedule[0].lyrics, ["sa", "-", "ga", "ma", "P", "D", "N", "S\u0307"]);
+  assert.deepEqual(schedule[0].displayLyrics, ["sa", "-", "ga", "ma", "P", "D", "N", "S\u0307"]);
+});

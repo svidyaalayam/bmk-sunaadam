@@ -5193,6 +5193,7 @@ function NoteTable({
       )
     : [];
   const activeCellRef = useRef(null);
+  const tableScrollRef = useRef(null);
   const secondsPerBeat = 60 / bpm;
   const repeatedDuration = tableDuration + repeatDuration * (repeatCount - 1);
   const tableIsActive =
@@ -5268,6 +5269,31 @@ function NoteTable({
     });
   }, [hasPlaybackPosition, currentRowIndex]);
 
+  useEffect(() => {
+    if (!hasPlaybackPosition || !activeCellRef.current || !tableScrollRef.current) return;
+    const container = tableScrollRef.current;
+    const cell = activeCellRef.current;
+    if (container.scrollWidth <= container.clientWidth) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    const padding = 24;
+
+    if (cellRect.left < containerRect.left + padding) {
+      const targetLeft = Math.max(
+        0,
+        container.scrollLeft - (containerRect.left + padding - cellRect.left),
+      );
+      container.scrollTo({ left: targetLeft, behavior: "smooth" });
+    } else if (cellRect.right > containerRect.right - padding) {
+      const targetLeft = Math.min(
+        container.scrollWidth - container.clientWidth,
+        container.scrollLeft + (cellRect.right - (containerRect.right - padding)),
+      );
+      container.scrollTo({ left: targetLeft, behavior: "smooth" });
+    }
+  }, [hasPlaybackPosition, currentRowIndex, currentBeatIndex]);
+
   return (
     <section className={`note-table-section ${noTalam ? "no-talam-table" : ""} ${tableIsActive ? "table-playing" : ""} ${isExcluded ? "table-section-excluded" : ""} notes-per-beat-${String(notesPerBeat).replace(".", "-")} notes-per-beat-${Math.min(4, Math.ceil(notesPerBeat))} talam-beats-${beats} ${isWideTalam ? "wide-talam" : ""} ${isVeryWideTalam ? "very-wide-talam" : ""}`}>
       <div className="table-title">
@@ -5323,7 +5349,7 @@ function NoteTable({
           <span>Table notes excluded from display and playback. Uncheck Exclude to view and play.</span>
         </div>
       ) : (
-        <div className={`table-scroll ${isWideTalam ? "wide-talam-scroll" : ""}`}>
+        <div ref={tableScrollRef} className={`table-scroll ${isWideTalam ? "wide-talam-scroll" : ""}`}>
           <table>
             <thead>
               <tr>

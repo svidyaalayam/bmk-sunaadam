@@ -395,7 +395,7 @@ function buildSectionSequenceContent(
     if (includeLyrics) {
       const sectionLyrics = section.lyrics?.length
         ? alignLyricsToNotes(section.notes, section.lyrics)
-        : Array.from({ length: section.notes.length }, () => "-");
+        : section.notes.map((note) => formatCarnaticNote(note));
       lyrics.push(...sectionLyrics);
       displayLyrics.push(...sectionLyrics);
     }
