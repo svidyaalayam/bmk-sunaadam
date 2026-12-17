@@ -10,7 +10,7 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
-import { playSwara, scheduleHybridGamakam } from "./carnaticAudio";
+import { playSwara, resolveNoteFrequency, scheduleLegatoPitchCurve } from "./carnaticAudio";
 import { stripGamakamTag } from "./gamakams";
 
 const DEFAULT_WIDTH = 1280;
@@ -387,16 +387,33 @@ function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrum
       continue;
     }
 
-    const match = stripGamakamTag(event.note).match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
-    if (!match) continue;
-    const [, swara, number, , octaveMark] = match;
-    const interval = number
-      ? NUMBERED_SWARA_INTERVALS[`${swara}${number}`]
-      : Number((event.swaraIntervals || swaraIntervals || DEFAULT_SWARA_INTERVALS)[swara]);
-    if (!Number.isFinite(interval)) continue;
+    const frequency = resolveNoteFrequency(
+      event.note,
+      shruthi,
+      event.swaraIntervals || swaraIntervals,
+    );
+    if (!Number.isFinite(frequency)) continue;
 
-    const octaveOffset = octaveMark === "+" ? 12 : octaveMark === "-" ? -12 : 0;
-    const frequency = shruthiFrequency * 2 ** ((interval + octaveOffset) / 12);
+    const legatoSteps = Array.isArray(event.legatoNotes) && event.legatoNotes.length
+      ? event.legatoNotes
+        .map((step) => {
+          const stepFreq = resolveNoteFrequency(
+            step.note,
+            shruthi,
+            step.swaraIntervals || event.swaraIntervals || swaraIntervals,
+          );
+          return Number.isFinite(stepFreq)
+            ? {
+              offsetSec: step.offsetSec,
+              frequency: stepFreq,
+              duration: step.duration,
+              gamakamCurve: step.gamakamCurve || null,
+            }
+            : null;
+        })
+        .filter(Boolean)
+      : null;
+
     scheduleNote(
       context,
       output,
@@ -406,12 +423,23 @@ function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrum
       event.volume,
       instrument,
       event.gamakamCurve || null,
+      legatoSteps,
     );
   }
 }
 
-function scheduleNote(context, output, frequency, start, duration, volume, instrument, gamakamCurve = null) {
-  if (playSwara(context, output, frequency, start, duration, volume, instrument, 0, gamakamCurve)) {
+function scheduleNote(
+  context,
+  output,
+  frequency,
+  start,
+  duration,
+  volume,
+  instrument,
+  gamakamCurve = null,
+  legatoSteps = null,
+) {
+  if (playSwara(context, output, frequency, start, duration, volume, instrument, 0, gamakamCurve, legatoSteps)) {
     return;
   }
 
@@ -432,7 +460,16 @@ function scheduleNote(context, output, frequency, start, duration, volume, instr
     const oscillator = context.createOscillator();
     const overtoneGain = context.createGain();
     oscillator.type = type;
-    scheduleHybridGamakam(oscillator.frequency, frequency * multiplier, start, end - start, gamakamCurve);
+    const firstDur = legatoSteps?.length ? Math.max(0.02, legatoSteps[0].offsetSec) : end - start;
+    scheduleLegatoPitchCurve(
+      oscillator.frequency,
+      frequency,
+      start,
+      firstDur,
+      gamakamCurve,
+      legatoSteps,
+      multiplier,
+    );
     overtoneGain.gain.value = level;
     oscillator.connect(overtoneGain);
     overtoneGain.connect(gain);

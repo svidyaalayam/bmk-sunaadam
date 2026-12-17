@@ -147,6 +147,7 @@ export default function CarnaticPage() {
   const visibleTables = [true, true, true, true];
   const [excludedPartKeys, setExcludedPartKeys] = useState([]);
   const [selectedNotesPerBeat, setSelectedNotesPerBeat] = useState([]);
+  const pendingSoloPlayRef = useRef(false);
   const [playInLoop, setPlayInLoop] = useState(false);
   const [loopPhaseState, setLoopPhaseState] = useState({});
   const [loopIteration, setLoopIteration] = useState(0);
@@ -154,6 +155,7 @@ export default function CarnaticPage() {
   const [instrument, setInstrument] = useState("veena");
   const [noteVolume, setNoteVolume] = useState(100);
   const [gamakamEnabled, setGamakamEnabled] = useState(true);
+  const [gayakiStyle, setGayakiStyle] = useState(true);
   const [bpm, setBpm] = useState(40);
   const [bpmInput, setBpmInput] = useState("40");
   const {
@@ -886,8 +888,9 @@ export default function CarnaticPage() {
       activeBeatGroups,
       activePlaybackBpm,
       gamakamEnabled,
+      gayakiStyle,
     ),
-    [playbackSchedule, activeBeatNumbers, activeBeatGroups, activePlaybackBpm, gamakamEnabled],
+    [playbackSchedule, activeBeatNumbers, activeBeatGroups, activePlaybackBpm, gamakamEnabled, gayakiStyle],
   );
   const playbackSchedulerConfigRef = useRef(null);
   playbackSchedulerConfigRef.current = {
@@ -898,6 +901,14 @@ export default function CarnaticPage() {
     activePlaybackInstrument,
     activeNoteVolume,
   };
+
+  useEffect(() => {
+    if (!pendingSoloPlayRef.current) return;
+    if (!user || !currentExercise || totalDuration <= 0 || playbackState !== "stopped") return;
+    pendingSoloPlayRef.current = false;
+    void playPlayback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [excludedPartKeys, totalDuration, playbackState]);
 
   useEffect(() => {
     const targetPartKey = pendingPartKeyRef.current;
@@ -975,7 +986,7 @@ export default function CarnaticPage() {
           audioRef.current.playBell(currentShruthi, 0.14, audioWhen);
         }
 
-        if (event.isContinuation) continue;
+        if (event.isContinuation || event.isLegatoContinuation) continue;
         const noteKey = `${event.tableIndex}-${event.noteIndex}-${currentShruthi}`;
         if (lastNoteKey === noteKey) continue;
         lastNoteKey = noteKey;
@@ -997,10 +1008,11 @@ export default function CarnaticPage() {
             || table?.section?.swaraIntervals
             || currentSwaraIntervals,
           currentInstrument,
-          event.duration,
+          event.phraseDuration || event.duration,
           0,
           audioWhen,
           event.gamakamCurve || null,
+          event.legatoNotes?.length ? event.legatoNotes : null,
         );
       }
     };
@@ -2174,6 +2186,8 @@ export default function CarnaticPage() {
                 note,
                 timestamp,
                 secondsPerUnit,
+                lyricToken: table.lyrics?.[resolvedSourceIndex] || "",
+                hasLyrics: Boolean(table.lyrics?.length),
                 gamakamToken: table.gamakams?.[resolvedSourceIndex] || "",
                 swaraIntervals: table.noteSwaraIntervals?.[resolvedSourceIndex]
                   || table.section?.swaraIntervals
@@ -2196,20 +2210,24 @@ export default function CarnaticPage() {
       reportExportProgress("Building note audio", 0, totalNotes, "notes");
       for (const { scheduledNotes } of exportTables) {
         let continuationDuration = 0;
+        const tableNoteEvents = [];
         for (let index = scheduledNotes.length - 1; index >= 0; index -= 1) {
           const current = scheduledNotes[index];
           if (current.note.startsWith(";")) {
             continuationDuration += noteDurationUnits(current.note) * current.secondsPerUnit;
           } else {
-            audioEvents.push({
+            tableNoteEvents.push({
               type: "note",
               note: current.note,
               time: current.timestamp,
               duration: noteDurationUnits(current.note) * current.secondsPerUnit
                 + continuationDuration,
               volume,
+              lyricToken: current.lyricToken,
+              hasLyrics: current.hasLyrics,
               swaraIntervals: current.swaraIntervals,
               gamakamCurve: resolveNoteGamakamCurve(current.note, current.gamakamToken, gamakamEnabled),
+              legatoNotes: [],
             });
             continuationDuration = 0;
           }
@@ -2218,6 +2236,23 @@ export default function CarnaticPage() {
             reportExportProgress("Building note audio", audioNotesProcessed, totalNotes, "notes");
             await new Promise((resolve) => window.setTimeout(resolve, 0));
             if (abortController.signal.aborted) return;
+          }
+        }
+        tableNoteEvents.reverse();
+        let activePhraseEvent = null;
+        for (const noteEvent of tableNoteEvents) {
+          if (gayakiStyle && noteEvent.hasLyrics && noteEvent.lyricToken === "-" && activePhraseEvent) {
+            activePhraseEvent.legatoNotes.push({
+              offsetSec: noteEvent.time - activePhraseEvent.time,
+              note: noteEvent.note,
+              duration: noteEvent.duration,
+              swaraIntervals: noteEvent.swaraIntervals,
+              gamakamCurve: noteEvent.gamakamCurve,
+            });
+            activePhraseEvent.duration = (noteEvent.time + noteEvent.duration) - activePhraseEvent.time;
+          } else {
+            audioEvents.push(noteEvent);
+            activePhraseEvent = noteEvent;
           }
         }
       }
@@ -2444,6 +2479,16 @@ export default function CarnaticPage() {
     stopPlayback();
     setSelectedNotesPerBeat([]);
     setExcludedPartKeys([]);
+  }
+
+  function playTableOnly(partKey) {
+    if (!partKey) return;
+    const allKeys = [...new Set(displaySchedule.map((table) => table.partKey).filter(Boolean))];
+    if (!allKeys.length) return;
+    stopPlayback();
+    setSelectedNotesPerBeat([]);
+    pendingSoloPlayRef.current = true;
+    setExcludedPartKeys(allKeys.filter((key) => key !== partKey));
   }
 
   function toggleNotesPerBeatFilter(notesPerBeat) {
@@ -3401,6 +3446,7 @@ export default function CarnaticPage() {
                 bpm={activePlaybackBpm}
                 controlsDisabled
                 onToggleExclude={toggleExcludePart}
+                onPlayTableOnly={playTableOnly}
                 onExcludeAll={excludeAllTables}
                 onExcludeNone={excludeNoTables}
                 onToggleNotesPerBeat={toggleNotesPerBeatFilter}
@@ -3685,6 +3731,18 @@ export default function CarnaticPage() {
               onChange={(event) => {
                 stopPlayback();
                 setGamakamEnabled(event.target.checked);
+              }}
+            />
+          </label>
+
+          <label className="curriculum-select gamakam-toggle-label">
+            <span className="control-label">Gayaki Style</span>
+            <input
+              type="checkbox"
+              checked={gayakiStyle}
+              onChange={(event) => {
+                stopPlayback();
+                setGayakiStyle(event.target.checked);
               }}
             />
           </label>
@@ -4120,6 +4178,7 @@ export default function CarnaticPage() {
               bpm={activePlaybackBpm}
               controlsDisabled={microphoneStarting || microphoneRecording}
               onToggleExclude={toggleExcludePart}
+              onPlayTableOnly={playTableOnly}
               onExcludeAll={excludeAllTables}
               onExcludeNone={excludeNoTables}
               onToggleNotesPerBeat={toggleNotesPerBeatFilter}
@@ -4377,6 +4436,7 @@ function Exercise({
   bpm,
   controlsDisabled,
   onToggleExclude,
+  onPlayTableOnly,
   onExcludeAll,
   onExcludeNone,
   onToggleNotesPerBeat,
@@ -4457,6 +4517,7 @@ function Exercise({
           isExcluded={table.isExcluded}
           partKey={table.partKey}
           onToggleExclude={onToggleExclude}
+          onPlayTableOnly={onPlayTableOnly}
           noteFeedback={noteFeedback}
           noteSelectionTarget={noteSelectionTarget}
           onSelectPerformanceNote={onSelectPerformanceNote}
@@ -4614,6 +4675,7 @@ function buildScheduledAudioEvents(
   beatGroups,
   defaultBpm = 60,
   gamakamEnabled = true,
+  gayakiStyle = true,
 ) {
   const events = [];
   for (let tableIndex = 0; tableIndex < tableSchedule.length; tableIndex += 1) {
@@ -4648,6 +4710,7 @@ function buildScheduledAudioEvents(
     let elapsedUnits = 0;
     let noteIndex = 0;
     let prevCellKey = null;
+    let activePhraseEvent = null;
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
       for (let beatIndex = 0; beatIndex < rows[rowIndex].length; beatIndex += 1) {
@@ -4684,15 +4747,29 @@ function buildScheduledAudioEvents(
             }
           }
 
-          events.push({
+          const noteDuration = (secondsPerBeat / notesPerBeat) * durationUnits / 4;
+          const gamakamCurve = isContinuation
+            ? null
+            : resolveNoteGamakamCurve(note, table.gamakams?.[sourceNoteIndex], gamakamEnabled);
+          const lyricToken = table.lyrics?.[sourceNoteIndex] || "";
+          const isLegatoContinuation = Boolean(
+            gayakiStyle
+            && !isContinuation
+            && table.lyrics?.length
+            && lyricToken === "-"
+            && activePhraseEvent,
+          );
+
+          const scheduledEvent = {
             time: noteStartTime,
             tableIndex,
             note,
             noteIndex,
-            duration: (secondsPerBeat / notesPerBeat) * durationUnits / 4,
-            gamakamCurve: isContinuation
-              ? null
-              : resolveNoteGamakamCurve(note, table.gamakams?.[sourceNoteIndex], gamakamEnabled),
+            duration: noteDuration,
+            phraseDuration: noteDuration,
+            gamakamCurve,
+            legatoNotes: [],
+            isLegatoContinuation,
             beatStart,
             beatGroupStart: !noTalam && isBeatGroupStart(
               activeBeatIndex,
@@ -4708,7 +4785,22 @@ function buildScheduledAudioEvents(
             ),
             isContinuation,
             beatKey: cellKey,
-          });
+          };
+
+          if (isLegatoContinuation) {
+            activePhraseEvent.legatoNotes.push({
+              offsetSec: noteStartTime - activePhraseEvent.time,
+              note,
+              duration: noteDuration,
+              swaraIntervals: table.noteSwaraIntervals?.[sourceNoteIndex] || table.section?.swaraIntervals || null,
+              gamakamCurve,
+            });
+            activePhraseEvent.phraseDuration = (noteStartTime + noteDuration) - activePhraseEvent.time;
+          } else if (!isContinuation) {
+            activePhraseEvent = scheduledEvent;
+          }
+
+          events.push(scheduledEvent);
 
           elapsedUnits += units;
           noteIndex += 1;
@@ -4992,6 +5084,7 @@ function NoteTable({
   isExcluded = false,
   partKey,
   onToggleExclude,
+  onPlayTableOnly,
   noteFeedback,
   noteSelectionTarget,
   onSelectPerformanceNote,
@@ -5204,15 +5297,26 @@ function NoteTable({
             ))}
           </div>
         )}
-        <label className="exclude-table-toggle" title="Exclude this table from playing">
-          <input
-            type="checkbox"
-            checked={Boolean(isExcluded)}
-            disabled={controlsDisabled}
-            onChange={() => onToggleExclude && onToggleExclude(partKey)}
-          />
-          <span>Exclude</span>
-        </label>
+        <div className="table-header-actions">
+          <button
+            type="button"
+            className="play-table-button"
+            disabled={controlsDisabled || !partKey}
+            title="Show only this table and play its notes"
+            onClick={() => onPlayTableOnly && onPlayTableOnly(partKey)}
+          >
+            Play this table
+          </button>
+          <label className="exclude-table-toggle" title="Exclude this table from playing">
+            <input
+              type="checkbox"
+              checked={Boolean(isExcluded)}
+              disabled={controlsDisabled}
+              onChange={() => onToggleExclude && onToggleExclude(partKey)}
+            />
+            <span>Exclude</span>
+          </label>
+        </div>
       </div>
       {isExcluded ? (
         <div className="table-excluded-banner">

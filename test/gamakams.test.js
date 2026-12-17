@@ -8,7 +8,7 @@ import {
   parseCarnaticNotes,
   parseGamakams,
 } from "../src/carnatic.js";
-import { scheduleHybridGamakam } from "../src/carnaticAudio.js";
+import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
 import { buildExpectedNoteTimeline } from "../src/frequencyAnalysis.js";
 import {
   getGamakamFromNoteTag,
@@ -107,4 +107,33 @@ test("separate gamakam field aligns with notes and treats '-' as plain note", ()
   assert.equal(resolveNoteGamakamCurve(notes[4], schedule[0].gamakams[4], true)?.[1]?.offset, 3);
   assert.equal(resolveNoteGamakamCurve(notes[7], schedule[0].gamakams[7], true)?.length, 4);
   assert.equal(resolveNoteGamakamCurve(notes[1], schedule[0].gamakams[1], false), null);
+});
+
+test("scheduleLegatoPitchCurve transitions smoothly across '-' lyric continuations without re-plucking", () => {
+  const calls = [];
+  const fakeFreqParam = {
+    context: { currentTime: 0 },
+    setValueAtTime: (val, time) => calls.push({ fn: "set", val, time }),
+    exponentialRampToValueAtTime: (val, time) => calls.push({ fn: "ramp", val, time }),
+  };
+
+  // M G R S with lyrics "a - - -" (4 notes, 0.5s each)
+  scheduleLegatoPitchCurve(
+    fakeFreqParam,
+    349.23, // M
+    0,
+    0.5,
+    null,
+    [
+      { offsetSec: 0.5, frequency: 329.63, duration: 0.5, gamakamCurve: null }, // G
+      { offsetSec: 1.0, frequency: 293.66, duration: 0.5, gamakamCurve: null }, // R
+      { offsetSec: 1.5, frequency: 261.63, duration: 0.5, gamakamCurve: null }, // S
+    ],
+  );
+
+  const ramps = calls.filter((c) => c.fn === "ramp");
+  assert.equal(ramps.length, 3);
+  assert.equal(ramps[0].val, 329.63);
+  assert.equal(ramps[1].val, 293.66);
+  assert.equal(ramps[2].val, 261.63);
 });

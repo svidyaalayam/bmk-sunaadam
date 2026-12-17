@@ -99,6 +99,66 @@ export function scheduleHybridGamakam(freqParam, baseFreq, startTime, duration, 
   }
 }
 
+export function resolveNoteFrequency(
+  note,
+  shruthi,
+  swaraIntervals = DEFAULT_SWARA_INTERVALS,
+) {
+  const cleanNote = stripGamakamTag(note);
+  const match = cleanNote.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
+  if (!match) return null;
+  const [, swara, swaraNumber, , octaveMark] = match;
+  const octaveOffset = octaveMark === "+" ? 12 : octaveMark === "-" ? -12 : 0;
+  const interval = swaraNumber
+    ? NUMBERED_SWARA_INTERVALS[`${swara}${swaraNumber}`]
+    : Number((swaraIntervals || DEFAULT_SWARA_INTERVALS)[swara]);
+  if (!Number.isFinite(interval)) return null;
+  return getShruthiFrequency(shruthi) * 2 ** ((interval + octaveOffset) / 12);
+}
+
+export function scheduleLegatoPitchCurve(
+  freqParam,
+  baseFreq,
+  startTime,
+  firstDuration,
+  gamakamCurve,
+  legatoSteps = null,
+  harmonicMultiplier = 1,
+) {
+  const safeStart = startTime ?? freqParam.context.currentTime;
+  const scaledBase = baseFreq * harmonicMultiplier;
+  scheduleHybridGamakam(freqParam, scaledBase, safeStart, firstDuration, gamakamCurve);
+
+  if (!Array.isArray(legatoSteps) || !legatoSteps.length) return;
+
+  let prevFreq = scaledBase;
+  for (const step of legatoSteps) {
+    const stepFreq = step.frequency * harmonicMultiplier;
+    if (!Number.isFinite(stepFreq) || stepFreq <= 0) continue;
+    const stepStart = safeStart + step.offsetSec;
+    const stepDur = Math.max(0.02, step.duration || 0.2);
+    const glideSec = Math.min(0.035, stepDur * 0.18);
+    const glideEnd = stepStart + Math.max(0.008, glideSec);
+
+    if (step.gamakamCurve && step.gamakamCurve.length && stepDur >= 0.14) {
+      const startOffsetFreq = stepFreq * Math.pow(2, (step.gamakamCurve[0]?.offset || 0) / 12);
+      freqParam.setValueAtTime(prevFreq, stepStart);
+      freqParam.exponentialRampToValueAtTime(startOffsetFreq, glideEnd);
+      scheduleHybridGamakam(
+        freqParam,
+        stepFreq,
+        glideEnd,
+        Math.max(0.01, stepDur - (glideEnd - stepStart)),
+        step.gamakamCurve,
+      );
+    } else {
+      freqParam.setValueAtTime(prevFreq, stepStart);
+      freqParam.exponentialRampToValueAtTime(stepFreq, glideEnd);
+    }
+    prevFreq = stepFreq;
+  }
+}
+
 export function playSwara(
   ctx,
   output,
@@ -109,15 +169,26 @@ export function playSwara(
   instrument,
   gamakamAmount = 0,
   gamakamCurve = null,
+  legatoSteps = null,
 ) {
   const type = resolveInstKey(instrument);
   const cfg = INST[type];
   if (!cfg) return null;
 
-  const freq = baseFrequency * 2 ** (cfg.sh / 12);
+  const shiftMult = 2 ** (cfg.sh / 12);
+  const freq = baseFrequency * shiftMult;
   const len = Math.max(0.08, dur * cfg.gap);
   const end = st + len;
   const vol = Math.max(volume, 0.0001);
+  const shiftedLegato = Array.isArray(legatoSteps) && legatoSteps.length
+    ? legatoSteps.map((step) => ({
+      ...step,
+      frequency: step.frequency * shiftMult,
+    }))
+    : null;
+  const firstDur = shiftedLegato
+    ? Math.max(0.02, shiftedLegato[0].offsetSec)
+    : len;
 
   const osc = ctx.createOscillator();
   const flt = ctx.createBiquadFilter();
@@ -126,7 +197,7 @@ export function playSwara(
 
   // 1. Main oscillator & tone-shaping filter
   osc.type = cfg.w;
-  scheduleHybridGamakam(osc.frequency, freq, st, len, gamakamCurve);
+  scheduleLegatoPitchCurve(osc.frequency, freq, st, firstDur, gamakamCurve, shiftedLegato, 1);
   flt.type = "lowpass";
   flt.Q.value = cfg.q;
   flt.frequency.setValueAtTime(cfg.fs, st);
@@ -138,7 +209,7 @@ export function playSwara(
     osc2 = ctx.createOscillator();
     const g2 = ctx.createGain();
     osc2.type = "sine";
-    scheduleHybridGamakam(osc2.frequency, freq * 2, st, len, gamakamCurve);
+    scheduleLegatoPitchCurve(osc2.frequency, freq, st, firstDur, gamakamCurve, shiftedLegato, 2);
     g2.gain.value = cfg.h2;
     osc2.connect(g2);
     g2.connect(flt);
@@ -190,10 +261,16 @@ export function playSwara(
   // 5. Amplitude envelope (pluck vs. breath/bow swell)
   const pk = Math.max(0.001, (type === "venu" ? 0.34 : 0.38) * vol);
   const att = Math.min(cfg.att, len * 0.45);
-  const susAt = Math.max(st + att + 0.002, st + len * 0.82);
+  const susRatio = shiftedLegato ? Math.max(cfg.sus, 0.72) : cfg.sus;
+  const lastStepDur = shiftedLegato
+    ? Math.max(0.08, shiftedLegato[shiftedLegato.length - 1].duration || firstDur)
+    : len;
+  const susAt = shiftedLegato
+    ? Math.max(st + att + 0.002, end - Math.min(0.12, lastStepDur * 0.25, len * 0.18))
+    : Math.max(st + att + 0.002, st + len * 0.82);
   gn.gain.setValueAtTime(0.001, st);
   gn.gain.exponentialRampToValueAtTime(pk, st + att);
-  gn.gain.exponentialRampToValueAtTime(Math.max(0.001, pk * cfg.sus), susAt);
+  gn.gain.exponentialRampToValueAtTime(Math.max(0.001, pk * susRatio), susAt);
   gn.gain.exponentialRampToValueAtTime(0.001, end);
 
   osc.connect(flt);
@@ -296,6 +373,7 @@ export function createCarnaticAudio() {
     gamakamAmount = 0,
     startTime = null,
     gamakamCurve = null,
+    legatoNotes = null,
   ) {
     const audioContext = getContext();
     if (audioContext.state === "suspended") audioContext.resume();
@@ -304,16 +382,29 @@ export function createCarnaticAudio() {
       : audioContext.currentTime;
     stopVoice(Number.isFinite(startTime) ? start : null);
 
-    const cleanNote = stripGamakamTag(note);
-    const match = cleanNote.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
-    if (!match) return;
-    const [, swara, swaraNumber, , octaveMark] = match;
-    const octaveOffset = octaveMark === "+" ? 12 : octaveMark === "-" ? -12 : 0;
-    const interval = swaraNumber
-      ? NUMBERED_SWARA_INTERVALS[`${swara}${swaraNumber}`]
-      : Number((swaraIntervals || DEFAULT_SWARA_INTERVALS)[swara]);
-    if (!Number.isFinite(interval)) return;
-    const frequency = getShruthiFrequency(shruthi) * 2 ** ((interval + octaveOffset) / 12);
+    const frequency = resolveNoteFrequency(note, shruthi, swaraIntervals);
+    if (!Number.isFinite(frequency)) return;
+
+    const legatoSteps = Array.isArray(legatoNotes) && legatoNotes.length
+      ? legatoNotes
+        .map((step) => {
+          const stepFreq = resolveNoteFrequency(
+            step.note,
+            shruthi,
+            step.swaraIntervals || swaraIntervals,
+          );
+          return Number.isFinite(stepFreq)
+            ? {
+              offsetSec: step.offsetSec,
+              frequency: stepFreq,
+              duration: step.duration,
+              gamakamCurve: step.gamakamCurve || null,
+            }
+            : null;
+        })
+        .filter(Boolean)
+      : null;
+
     const swaraVoice = playSwara(
       audioContext,
       getMasterGain(),
@@ -324,6 +415,7 @@ export function createCarnaticAudio() {
       instrument,
       gamakamAmount,
       gamakamCurve,
+      legatoSteps,
     );
     if (swaraVoice) {
       activeVoices.push(swaraVoice);
@@ -348,7 +440,16 @@ export function createCarnaticAudio() {
       const oscillator = audioContext.createOscillator();
       const overtoneGain = audioContext.createGain();
       oscillator.type = type;
-      scheduleHybridGamakam(oscillator.frequency, frequency * multiplier, start, end - start, gamakamCurve);
+      const firstDur = legatoSteps?.length ? Math.max(0.02, legatoSteps[0].offsetSec) : end - start;
+      scheduleLegatoPitchCurve(
+        oscillator.frequency,
+        frequency,
+        start,
+        firstDur,
+        gamakamCurve,
+        legatoSteps,
+        multiplier,
+      );
       overtoneGain.gain.value = level;
       oscillator.connect(overtoneGain);
       overtoneGain.connect(gain);
