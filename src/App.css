@@ -4546,6 +4546,20 @@ td {
   margin-top: 14px;
 }
 
+.gamakam-toggle-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gamakam-toggle-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #c4552a;
+  cursor: pointer;
+}
+
 .tanpura-toggle-button {
   padding: 8px 18px;
   border-radius: 999px;

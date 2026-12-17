@@ -16,10 +16,12 @@ import {
   getTableDuration,
   noteDurationUnits,
   parseLyrics,
+  parseGamakams,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
 } from "./carnatic";
 import { CARNATIC_INSTRUMENTS, createCarnaticAudio } from "./carnaticAudio";
+import { resolveNoteGamakamCurve } from "./gamakams";
 import { ShruthiDroneCard, useShruthiDrone } from "./ShruthiDroneControl";
 import { RECORDING_PRESETS } from "./useScreenRecorder";
 import {
@@ -151,6 +153,7 @@ export default function CarnaticPage() {
   const [shruthi, setShruthi] = useState("normal-G");
   const [instrument, setInstrument] = useState("veena");
   const [noteVolume, setNoteVolume] = useState(100);
+  const [gamakamEnabled, setGamakamEnabled] = useState(true);
   const [bpm, setBpm] = useState(40);
   const [bpmInput, setBpmInput] = useState("40");
   const {
@@ -882,8 +885,9 @@ export default function CarnaticPage() {
       activeBeatNumbers,
       activeBeatGroups,
       activePlaybackBpm,
+      gamakamEnabled,
     ),
-    [playbackSchedule, activeBeatNumbers, activeBeatGroups, activePlaybackBpm],
+    [playbackSchedule, activeBeatNumbers, activeBeatGroups, activePlaybackBpm, gamakamEnabled],
   );
   const playbackSchedulerConfigRef = useRef(null);
   playbackSchedulerConfigRef.current = {
@@ -996,6 +1000,7 @@ export default function CarnaticPage() {
           event.duration,
           0,
           audioWhen,
+          event.gamakamCurve || null,
         );
       }
     };
@@ -1194,6 +1199,8 @@ export default function CarnaticPage() {
       activePlaybackInstrument,
       position.duration,
       0,
+      null,
+      resolveNoteGamakamCurve(position.note, table?.gamakams?.[sourceNoteIndex], gamakamEnabled),
     );
   }, [
     playbackState,
@@ -2153,22 +2160,24 @@ export default function CarnaticPage() {
                   audioEvents.push({ type: "bell", time: timestamp });
                 }
               }
+              const resolvedSourceIndex = table.nonRepeatingNoteIndices?.length
+                ? getSourceNoteIndex(
+                  sourceNoteIndex,
+                  table.notes,
+                  table.nonRepeatingNoteIndices,
+                  table.repeatToCompleteTalam,
+                )
+                : table.repeatToCompleteTalam && table.notes.length
+                  ? sourceNoteIndex % table.notes.length
+                  : sourceNoteIndex;
               scheduledNotes.push({
                 note,
                 timestamp,
                 secondsPerUnit,
-                swaraIntervals: table.noteSwaraIntervals?.[
-                  table.nonRepeatingNoteIndices?.length
-                    ? getSourceNoteIndex(
-                      sourceNoteIndex,
-                      table.notes,
-                      table.nonRepeatingNoteIndices,
-                      table.repeatToCompleteTalam,
-                    )
-                    : table.repeatToCompleteTalam && table.noteSwaraIntervals.length
-                      ? sourceNoteIndex % table.noteSwaraIntervals.length
-                      : sourceNoteIndex
-                ] || table.section?.swaraIntervals || activeSwaraIntervals,
+                gamakamToken: table.gamakams?.[resolvedSourceIndex] || "",
+                swaraIntervals: table.noteSwaraIntervals?.[resolvedSourceIndex]
+                  || table.section?.swaraIntervals
+                  || activeSwaraIntervals,
               });
               sourceNoteIndex += 1;
               elapsedUnits += noteDurationUnits(note);
@@ -2200,6 +2209,7 @@ export default function CarnaticPage() {
                 + continuationDuration,
               volume,
               swaraIntervals: current.swaraIntervals,
+              gamakamCurve: resolveNoteGamakamCurve(current.note, current.gamakamToken, gamakamEnabled),
             });
             continuationDuration = 0;
           }
@@ -3666,6 +3676,18 @@ export default function CarnaticPage() {
               onChange={(event) => setNoteVolume(Number(event.target.value))}
             />
           </label>
+
+          <label className="curriculum-select gamakam-toggle-label">
+            <span className="control-label">Gamakam</span>
+            <input
+              type="checkbox"
+              checked={gamakamEnabled}
+              onChange={(event) => {
+                stopPlayback();
+                setGamakamEnabled(event.target.checked);
+              }}
+            />
+          </label>
         </div>
 
         <ShruthiDroneCard
@@ -4328,6 +4350,7 @@ function getExerciseSections(exercise, selectedRagam = null) {
       notes: parseCarnaticNotes(section.notes),
       lyrics: parseLyrics(section.lyrics),
       gamakam: section.gamakam || "",
+      gamakams: parseGamakams(section.gamakam || ""),
     }));
   }
   return [{
@@ -4337,6 +4360,7 @@ function getExerciseSections(exercise, selectedRagam = null) {
     notes: parseCarnaticNotes(exercise.notes),
     lyrics: parseLyrics(exercise.lyrics),
     gamakam: exercise.gamakam || "",
+    gamakams: parseGamakams(exercise.gamakam || ""),
   }];
 }
 
@@ -4584,7 +4608,13 @@ function getDisplayPositionForTableNote(table, displayRows, noteIndex) {
   return getTableNotePositionAtIndex(displayRows, displayNoteIndex);
 }
 
-function buildScheduledAudioEvents(tableSchedule, beatNumbers, beatGroups, defaultBpm = 60) {
+function buildScheduledAudioEvents(
+  tableSchedule,
+  beatNumbers,
+  beatGroups,
+  defaultBpm = 60,
+  gamakamEnabled = true,
+) {
   const events = [];
   for (let tableIndex = 0; tableIndex < tableSchedule.length; tableIndex += 1) {
     const table = tableSchedule[tableIndex];
@@ -4636,6 +4666,12 @@ function buildScheduledAudioEvents(tableSchedule, beatNumbers, beatGroups, defau
           prevCellKey = cellKey;
 
           const isContinuation = note.startsWith(";");
+          const sourceNoteIndex = getSourceNoteIndex(
+            noteIndex,
+            notes,
+            table.nonRepeatingNoteIndices || [],
+            repeatToCompleteTalam,
+          );
           let durationUnits = units;
           if (!isContinuation) {
             let continuationIndex = noteIndex + 1;
@@ -4654,6 +4690,9 @@ function buildScheduledAudioEvents(tableSchedule, beatNumbers, beatGroups, defau
             note,
             noteIndex,
             duration: (secondsPerBeat / notesPerBeat) * durationUnits / 4,
+            gamakamCurve: isContinuation
+              ? null
+              : resolveNoteGamakamCurve(note, table.gamakams?.[sourceNoteIndex], gamakamEnabled),
             beatStart,
             beatGroupStart: !noTalam && isBeatGroupStart(
               activeBeatIndex,

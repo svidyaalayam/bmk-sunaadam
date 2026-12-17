@@ -10,7 +10,8 @@ import {
   VideoSampleSource,
   WebMOutputFormat,
 } from "mediabunny";
-import { playSwara } from "./carnaticAudio";
+import { playSwara, scheduleHybridGamakam } from "./carnaticAudio";
+import { stripGamakamTag } from "./gamakams";
 
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
@@ -386,7 +387,7 @@ function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrum
       continue;
     }
 
-    const match = event.note.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
+    const match = stripGamakamTag(event.note).match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
     if (!match) continue;
     const [, swara, number, , octaveMark] = match;
     const interval = number
@@ -396,12 +397,21 @@ function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrum
 
     const octaveOffset = octaveMark === "+" ? 12 : octaveMark === "-" ? -12 : 0;
     const frequency = shruthiFrequency * 2 ** ((interval + octaveOffset) / 12);
-    scheduleNote(context, output, frequency, event.time, event.duration, event.volume, instrument);
+    scheduleNote(
+      context,
+      output,
+      frequency,
+      event.time,
+      event.duration,
+      event.volume,
+      instrument,
+      event.gamakamCurve || null,
+    );
   }
 }
 
-function scheduleNote(context, output, frequency, start, duration, volume, instrument) {
-  if (playSwara(context, output, frequency, start, duration, volume, instrument)) {
+function scheduleNote(context, output, frequency, start, duration, volume, instrument, gamakamCurve = null) {
+  if (playSwara(context, output, frequency, start, duration, volume, instrument, 0, gamakamCurve)) {
     return;
   }
 
@@ -422,7 +432,7 @@ function scheduleNote(context, output, frequency, start, duration, volume, instr
     const oscillator = context.createOscillator();
     const overtoneGain = context.createGain();
     oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency * multiplier, start);
+    scheduleHybridGamakam(oscillator.frequency, frequency * multiplier, start, end - start, gamakamCurve);
     overtoneGain.gain.value = level;
     oscillator.connect(overtoneGain);
     overtoneGain.connect(gain);

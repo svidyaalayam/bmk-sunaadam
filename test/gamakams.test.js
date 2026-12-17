@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildTableSchedule,
+  formatCarnaticNote,
+  getCarnaticNoteClasses,
+  noteDurationUnits,
+  parseCarnaticNotes,
+  parseGamakams,
+} from "../src/carnatic.js";
+import { scheduleHybridGamakam } from "../src/carnaticAudio.js";
+import { buildExpectedNoteTimeline } from "../src/frequencyAnalysis.js";
+import {
+  getGamakamFromNoteTag,
+  resolveNoteGamakamCurve,
+  stripGamakamTag,
+} from "../src/gamakams.js";
+
+test("parseCarnaticNotes preserves bracketed gamakam tags on valid swaras", () => {
+  const input = "S R2[kampitaAsc:-2,2] G3 P D2[kampitaAsc:-2,3] S+ S+ D2[kampitaDesc:3] P G3 R2[kampitaDesc:2] S";
+  const parsed = parseCarnaticNotes(input);
+  assert.equal(parsed.length, 12);
+  assert.equal(parsed[1], "R2[kampitaAsc:-2,2]");
+  assert.equal(parsed[7], "D2[kampitaDesc:3]");
+});
+
+test("formatCarnaticNote, getCarnaticNoteClasses, and noteDurationUnits strip gamakam tags", () => {
+  assert.equal(stripGamakamTag("R2[kampitaAsc:-2,2]"), "R2");
+  assert.equal(formatCarnaticNote("R2[kampitaAsc:-2,2]"), "R2");
+  assert.equal(formatCarnaticNote("S+[jaru:-2]"), "S\u0307");
+  assert.deepEqual(getCarnaticNoteClasses("G3_[nokku:2]"), ["swar-underlined"]);
+  assert.equal(noteDurationUnits("R2*[kampitaAsc:-2,2]"), 2);
+});
+
+test("getGamakamFromNoteTag resolves presets, respects enabled flag, and ignores continuations", () => {
+  const asc = getGamakamFromNoteTag("D2[kampitaAsc:-2,3]");
+  assert.equal(asc.length, 3);
+  assert.equal(asc[0].offset, -2);
+  assert.equal(asc[1].offset, 3);
+  assert.equal(asc[2].offset, 0);
+
+  const desc = getGamakamFromNoteTag("D2[kampitaDesc:3]");
+  assert.equal(desc.length, 4);
+  assert.equal(desc[0].offset, 3);
+  assert.equal(desc[3].offset, 0);
+
+  assert.equal(getGamakamFromNoteTag("D2[kampitaAsc:-2,3]", false), null);
+  assert.equal(getGamakamFromNoteTag(";[kampitaAsc:-2,2]"), null);
+  assert.equal(getGamakamFromNoteTag("R2[unknownPreset:1]"), null);
+});
+
+test("scheduleHybridGamakam falls back on short notes and caps slides at 50ms", () => {
+  const calls = [];
+  const fakeFreqParam = {
+    context: { currentTime: 0 },
+    setValueAtTime: (val, time) => calls.push({ fn: "set", val, time }),
+    exponentialRampToValueAtTime: (val, time) => calls.push({ fn: "ramp", val, time }),
+  };
+
+  // Short note (< 140ms) falls back to plain pitch
+  scheduleHybridGamakam(fakeFreqParam, 440, 1.0, 0.1, getGamakamFromNoteTag("R2[kampitaAsc:-2,2]"));
+  assert.deepEqual(calls, [{ fn: "set", val: 440, time: 1.0 }]);
+
+  // Normal 1.0s note caps each slide at <= 50ms
+  calls.length = 0;
+  scheduleHybridGamakam(fakeFreqParam, 440, 2.0, 1.0, getGamakamFromNoteTag("R2[kampitaAsc:-2,2]"));
+  const ramps = calls.filter((c) => c.fn === "ramp");
+  assert.equal(ramps.length, 2);
+  // First ramp starts at 2.32 - 0.05 = 2.27 and ends at 2.32
+  const firstRampStart = calls.find((c) => c.fn === "set" && Math.abs(c.time - 2.27) < 1e-6);
+  assert.ok(firstRampStart, "expected slide to start 50ms before arrivalTime");
+});
+
+test("buildExpectedNoteTimeline evaluates tagged swaras at their clean target frequency", () => {
+  const schedule = [{
+    beats: 4,
+    notesPerBeat: 1,
+    bpm: 60,
+    tableStartTime: 0,
+    repeatToCompleteTalam: false,
+    notes: ["S", "R2[kampitaAsc:-2,2]"],
+  }];
+  const cleanSchedule = [{
+    ...schedule[0],
+    notes: ["S", "R2"],
+  }];
+  const taggedTimeline = buildExpectedNoteTimeline(schedule);
+  const cleanTimeline = buildExpectedNoteTimeline(cleanSchedule);
+  assert.equal(taggedTimeline.length, 2);
+  assert.equal(taggedTimeline[1].expectedFrequency, cleanTimeline[1].expectedFrequency);
+});
+
+test("separate gamakam field aligns with notes and treats '-' as plain note", () => {
+  const notes = parseCarnaticNotes("S R G P D S+ S+ D P G R S");
+  const gamakams = parseGamakams("- R2[kampitaAsc:-2,2] - - D2[kampitaAsc:-2,3] - - D2[kampitaDesc:3] - - R2[kampitaDesc:2] -");
+  const schedule = buildTableSchedule(
+    [{ id: 1, title: "Main", notes, lyrics: [], gamakams }],
+    4,
+    [true, false, false, false],
+    60,
+  );
+
+  assert.equal(schedule.length, 1);
+  assert.deepEqual(schedule[0].gamakams, gamakams);
+  assert.equal(resolveNoteGamakamCurve(notes[0], schedule[0].gamakams[0], true), null);
+  assert.equal(resolveNoteGamakamCurve(notes[1], schedule[0].gamakams[1], true)?.length, 3);
+  assert.equal(resolveNoteGamakamCurve(notes[4], schedule[0].gamakams[4], true)?.[1]?.offset, 3);
+  assert.equal(resolveNoteGamakamCurve(notes[7], schedule[0].gamakams[7], true)?.length, 4);
+  assert.equal(resolveNoteGamakamCurve(notes[1], schedule[0].gamakams[1], false), null);
+});

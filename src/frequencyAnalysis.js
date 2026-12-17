@@ -4,6 +4,7 @@ import {
   getSourceNoteIndex,
   noteDurationUnits,
 } from "./carnatic.js";
+import { stripGamakamTag } from "./gamakams.js";
 
 const CHROMATIC_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const DEFAULT_SWARA_INTERVALS = { S: 0, R: 2, G: 4, M: 5, P: 7, D: 9, N: 11 };
@@ -47,7 +48,7 @@ function getShruthiFrequency(shruthi) {
 }
 
 function getExpectedFrequency(note, shruthi, swaraIntervals) {
-  const match = String(note).match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
+  const match = stripGamakamTag(note).match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
   const baseFrequency = getShruthiFrequency(shruthi);
   if (!match || !baseFrequency) return null;
 

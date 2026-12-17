@@ -1,3 +1,5 @@
+import { stripGamakamTag } from "./gamakams.js";
+
 const CHROMATIC_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const DEFAULT_SWARA_INTERVALS = {
   S: 0,
@@ -48,7 +50,66 @@ export function resolveInstKey(instrument) {
   return instrument;
 }
 
-export function playSwara(ctx, output, baseFrequency, st, dur, volume, instrument, gamakamAmount = 0) {
+export function scheduleHybridGamakam(freqParam, baseFreq, startTime, duration, gamakamCurve) {
+  const safeStart = startTime ?? freqParam.context.currentTime;
+
+  // Plain fallback when untagged or note is too short (< 140ms)
+  if (!gamakamCurve || !gamakamCurve.length || duration < 0.14) {
+    freqParam.setValueAtTime(baseFreq, safeStart);
+    return;
+  }
+
+  // Tempo-adaptive simplification: collapse multi-wave curves into a single grace touch when < 350ms
+  const activeCurve = duration < 0.35 && gamakamCurve.length > 2
+    ? [gamakamCurve[0], { offset: 0, timeRatio: 0.35 }]
+    : gamakamCurve;
+
+  const toHz = (semitones) => baseFreq * Math.pow(2, semitones / 12);
+  const maxGlideSec = Math.min(0.05, duration * 0.12); // Cap slide at 50ms
+
+  let cursor = safeStart;
+  let currentHz = toHz(activeCurve[0].offset);
+  freqParam.setValueAtTime(currentHz, cursor);
+
+  if (activeCurve[0].holdRatio) {
+    cursor += duration * activeCurve[0].holdRatio;
+    freqParam.setValueAtTime(currentHz, cursor);
+  }
+
+  for (let i = 1; i < activeCurve.length; i += 1) {
+    const pt = activeCurve[i];
+    const targetHz = toHz(pt.offset);
+    const arrivalTime = safeStart + duration * pt.timeRatio;
+
+    // Hold steady until 50ms before arrivalTime so pitch snaps swiftly
+    const glideStartTime = Math.max(cursor, arrivalTime - maxGlideSec);
+    if (glideStartTime > cursor) {
+      freqParam.setValueAtTime(currentHz, glideStartTime);
+    }
+
+    const rampEnd = Math.max(glideStartTime + 0.005, arrivalTime);
+    freqParam.exponentialRampToValueAtTime(targetHz, rampEnd);
+    cursor = rampEnd;
+    currentHz = targetHz;
+
+    if (pt.holdRatio) {
+      cursor = Math.min(safeStart + duration * 0.95, cursor + duration * pt.holdRatio);
+      freqParam.setValueAtTime(currentHz, cursor);
+    }
+  }
+}
+
+export function playSwara(
+  ctx,
+  output,
+  baseFrequency,
+  st,
+  dur,
+  volume,
+  instrument,
+  gamakamAmount = 0,
+  gamakamCurve = null,
+) {
   const type = resolveInstKey(instrument);
   const cfg = INST[type];
   if (!cfg) return null;
@@ -65,7 +126,7 @@ export function playSwara(ctx, output, baseFrequency, st, dur, volume, instrumen
 
   // 1. Main oscillator & tone-shaping filter
   osc.type = cfg.w;
-  osc.frequency.setValueAtTime(freq, st);
+  scheduleHybridGamakam(osc.frequency, freq, st, len, gamakamCurve);
   flt.type = "lowpass";
   flt.Q.value = cfg.q;
   flt.frequency.setValueAtTime(cfg.fs, st);
@@ -77,7 +138,7 @@ export function playSwara(ctx, output, baseFrequency, st, dur, volume, instrumen
     osc2 = ctx.createOscillator();
     const g2 = ctx.createGain();
     osc2.type = "sine";
-    osc2.frequency.setValueAtTime(freq * 2, st);
+    scheduleHybridGamakam(osc2.frequency, freq * 2, st, len, gamakamCurve);
     g2.gain.value = cfg.h2;
     osc2.connect(g2);
     g2.connect(flt);
@@ -234,6 +295,7 @@ export function createCarnaticAudio() {
     duration = 0.8,
     gamakamAmount = 0,
     startTime = null,
+    gamakamCurve = null,
   ) {
     const audioContext = getContext();
     if (audioContext.state === "suspended") audioContext.resume();
@@ -242,7 +304,8 @@ export function createCarnaticAudio() {
       : audioContext.currentTime;
     stopVoice(Number.isFinite(startTime) ? start : null);
 
-    const match = note.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
+    const cleanNote = stripGamakamTag(note);
+    const match = cleanNote.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
     if (!match) return;
     const [, swara, swaraNumber, , octaveMark] = match;
     const octaveOffset = octaveMark === "+" ? 12 : octaveMark === "-" ? -12 : 0;
@@ -260,6 +323,7 @@ export function createCarnaticAudio() {
       volume,
       instrument,
       gamakamAmount,
+      gamakamCurve,
     );
     if (swaraVoice) {
       activeVoices.push(swaraVoice);
@@ -284,7 +348,7 @@ export function createCarnaticAudio() {
       const oscillator = audioContext.createOscillator();
       const overtoneGain = audioContext.createGain();
       oscillator.type = type;
-      oscillator.frequency.setValueAtTime(frequency * multiplier, start);
+      scheduleHybridGamakam(oscillator.frequency, frequency * multiplier, start, end - start, gamakamCurve);
       overtoneGain.gain.value = level;
       oscillator.connect(overtoneGain);
       overtoneGain.connect(gain);
