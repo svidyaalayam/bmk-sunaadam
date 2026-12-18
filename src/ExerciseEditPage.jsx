@@ -1,0 +1,953 @@
+import { useEffect, useMemo, useState } from "react";
+import AccountMenu from "./AccountMenu";
+import { apiFetch, useAuth } from "./auth";
+import { buildSectionAlignmentData, splitSpaceTokens } from "./carnatic";
+import { SessionTreeDropdown } from "./SessionTreeDropdown";
+
+function exerciseToDraft(exercise) {
+  if (!exercise) return null;
+  return {
+    title: exercise.title || "",
+    description: exercise.description || "",
+    sessionId: exercise.sessionId != null ? String(exercise.sessionId) : "",
+    talamId: exercise.talamId != null ? String(exercise.talamId) : "",
+    ragamId: exercise.ragamId != null ? String(exercise.ragamId) : "",
+    composerName: exercise.composerName || "",
+    defaultBpm: exercise.defaultBpm != null ? String(exercise.defaultBpm) : "",
+    position: exercise.position != null ? String(exercise.position) : "0",
+    noteDurationFixed: Boolean(exercise.noteDurationFixed),
+    repeatToCompleteTalam: exercise.repeatToCompleteTalam ?? true,
+    completeTalamWithEmptyNotes: Boolean(exercise.completeTalamWithEmptyNotes),
+    notes: exercise.notes || "",
+    lyrics: exercise.lyrics || "",
+    gamakam: exercise.gamakam || "",
+    subnotes: exercise.subnotes || "",
+  };
+}
+
+function sectionToDraft(section) {
+  if (!section) return null;
+  return {
+    title: section.title || "",
+    description: section.description || "",
+    ragamId: section.ragamId != null ? String(section.ragamId) : "",
+    noTalam: Boolean(section.noTalam),
+    startNotesGap: section.startNotesGap != null ? String(section.startNotesGap) : "0",
+    position: section.position != null ? String(section.position) : "0",
+    notes: section.notes || "",
+    lyrics: section.lyrics || "",
+    gamakam: section.gamakam || "",
+    subnotes: section.subnotes || "",
+  };
+}
+
+const cardStyle = {
+  padding: "1rem 1.25rem",
+  borderRadius: "12px",
+  border: "1px solid rgba(148, 163, 184, 0.35)",
+  background: "rgba(255, 255, 255, 0.92)",
+  marginBottom: "1.25rem",
+};
+
+const gridStyle = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+  gap: "0.85rem",
+  marginBottom: "0.9rem",
+};
+
+const fieldLabelStyle = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.3rem",
+  fontSize: "0.92rem",
+  fontWeight: 500,
+};
+
+const inputStyle = {
+  padding: "0.45rem 0.6rem",
+  borderRadius: "6px",
+  border: "1px solid rgba(148, 163, 184, 0.6)",
+  font: "inherit",
+};
+
+const monoTextareaStyle = {
+  ...inputStyle,
+  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+  fontSize: "0.88rem",
+  lineHeight: 1.45,
+  resize: "vertical",
+};
+
+export default function ExerciseEditPage() {
+  const { user, loading } = useAuth();
+  const [sessions, setSessions] = useState([]);
+  const [talams, setTalams] = useState([]);
+  const [ragams, setRagams] = useState([]);
+  const [exercises, setExercises] = useState([]);
+  const [curriculumLoading, setCurriculumLoading] = useState(true);
+  const [curriculumError, setCurriculumError] = useState("");
+
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const [selectedExerciseId, setSelectedExerciseId] = useState("");
+  const [selectedSectionId, setSelectedSectionId] = useState("");
+
+  const [exerciseDraft, setExerciseDraft] = useState(null);
+  const [sectionDraft, setSectionDraft] = useState(null);
+
+  const [savingExercise, setSavingExercise] = useState(false);
+  const [exerciseStatus, setExerciseStatus] = useState("");
+  const [exerciseError, setExerciseError] = useState("");
+
+  const [savingSection, setSavingSection] = useState(false);
+  const [creatingSection, setCreatingSection] = useState(false);
+  const [sectionStatus, setSectionStatus] = useState("");
+  const [sectionError, setSectionError] = useState("");
+
+  useEffect(() => {
+    if (loading || user?.role !== "admin") return;
+    let cancelled = false;
+    setCurriculumLoading(true);
+    fetch("/api/curriculum/", { credentials: "same-origin" })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const nextSessions = data.sessions || [];
+        const nextExercises = data.exercises || [];
+        setSessions(nextSessions);
+        setTalams(data.talams || []);
+        setRagams(data.ragams || []);
+        setExercises(nextExercises);
+        setCurriculumError("");
+        if (nextExercises.length) {
+          const firstEx = nextExercises[0];
+          setSelectedSessionId(String(firstEx.sessionId));
+          setSelectedExerciseId(String(firstEx.id));
+        } else if (nextSessions.length) {
+          setSelectedSessionId(String(nextSessions[0].id));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCurriculumError(err?.message || "Failed to load curriculum.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCurriculumLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, user]);
+
+  const sessionExercises = useMemo(() => {
+    if (!selectedSessionId) return exercises;
+    return exercises.filter((ex) => String(ex.sessionId) === String(selectedSessionId));
+  }, [exercises, selectedSessionId]);
+
+  const currentExercise = useMemo(
+    () => exercises.find((ex) => String(ex.id) === String(selectedExerciseId)) || null,
+    [exercises, selectedExerciseId],
+  );
+
+  const sections = useMemo(() => currentExercise?.sections || [], [currentExercise]);
+
+  const currentSection = useMemo(
+    () => sections.find((sec) => String(sec.id) === String(selectedSectionId)) || null,
+    [sections, selectedSectionId],
+  );
+
+  const sectionAlignment = useMemo(
+    () => buildSectionAlignmentData(sectionDraft || {}),
+    [sectionDraft],
+  );
+
+  const sectionExtraWarnings = useMemo(() => {
+    if (!sectionDraft) return [];
+    const noteCount = sectionAlignment.notes.length;
+    const warnings = [];
+    for (const [label, raw] of [
+      ["Lyrics", sectionDraft.lyrics],
+      ["Gamakam", sectionDraft.gamakam],
+      ["Subnotes", sectionDraft.subnotes],
+    ]) {
+      const count = splitSpaceTokens(raw).length;
+      if (count > noteCount) {
+        warnings.push(`${label} has ${count} items; ${count - noteCount} extra item(s) beyond ${noteCount} notes will be ignored.`);
+      }
+    }
+    return warnings;
+  }, [sectionDraft, sectionAlignment.notes.length]);
+
+  useEffect(() => {
+    setExerciseDraft(exerciseToDraft(currentExercise));
+    setExerciseStatus("");
+    setExerciseError("");
+  }, [currentExercise]);
+
+  useEffect(() => {
+    if (!sections.length) {
+      setSelectedSectionId("");
+      setSectionDraft(null);
+      return;
+    }
+    const exists = sections.some((sec) => String(sec.id) === String(selectedSectionId));
+    if (!exists) {
+      setSelectedSectionId(String(sections[0].id));
+    }
+  }, [sections, selectedSectionId]);
+
+  useEffect(() => {
+    setSectionDraft(sectionToDraft(currentSection));
+    setSectionStatus("");
+    setSectionError("");
+  }, [currentSection]);
+
+  const handleSelectSession = (nextSessionId) => {
+    setSelectedSessionId(String(nextSessionId));
+    const firstInSession = exercises.find((ex) => String(ex.sessionId) === String(nextSessionId));
+    setSelectedExerciseId(firstInSession ? String(firstInSession.id) : "");
+    setSelectedSectionId("");
+  };
+
+  const handleSelectExercise = (nextExerciseId) => {
+    setSelectedExerciseId(String(nextExerciseId));
+    setSelectedSectionId("");
+  };
+
+  const replaceExerciseInState = (updatedExercise) => {
+    setExercises((prev) =>
+      prev.map((item) => (String(item.id) === String(updatedExercise.id) ? updatedExercise : item)),
+    );
+    if (String(updatedExercise.sessionId) !== String(selectedSessionId)) {
+      setSelectedSessionId(String(updatedExercise.sessionId));
+    }
+  };
+
+  const handleSaveExercise = async (event) => {
+    event.preventDefault();
+    if (!currentExercise || !exerciseDraft) return;
+    setSavingExercise(true);
+    setExerciseStatus("");
+    setExerciseError("");
+    try {
+      const data = await apiFetch(`/api/admin/exercises/${currentExercise.id}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: exerciseDraft.title,
+          description: exerciseDraft.description,
+          sessionId: exerciseDraft.sessionId ? Number(exerciseDraft.sessionId) : undefined,
+          talamId: exerciseDraft.talamId ? Number(exerciseDraft.talamId) : undefined,
+          ragamId: exerciseDraft.ragamId ? Number(exerciseDraft.ragamId) : null,
+          composerName: exerciseDraft.composerName,
+          defaultBpm: exerciseDraft.defaultBpm.trim() === "" ? null : Number(exerciseDraft.defaultBpm),
+          position: exerciseDraft.position === "" ? 0 : Number(exerciseDraft.position),
+          noteDurationFixed: exerciseDraft.noteDurationFixed,
+          repeatToCompleteTalam: exerciseDraft.repeatToCompleteTalam,
+          completeTalamWithEmptyNotes: exerciseDraft.completeTalamWithEmptyNotes,
+          notes: exerciseDraft.notes,
+          lyrics: exerciseDraft.lyrics,
+          gamakam: exerciseDraft.gamakam,
+          subnotes: exerciseDraft.subnotes,
+        }),
+      });
+      replaceExerciseInState(data.exercise);
+      setExerciseStatus("Exercise saved.");
+    } catch (err) {
+      setExerciseError(err?.message || "Could not save exercise.");
+    } finally {
+      setSavingExercise(false);
+    }
+  };
+
+  const handleSaveSection = async (event) => {
+    event.preventDefault();
+    if (!currentExercise || !currentSection || !sectionDraft) return;
+    setSavingSection(true);
+    setSectionStatus("");
+    setSectionError("");
+    try {
+      const data = await apiFetch(
+        `/api/admin/exercises/${currentExercise.id}/sections/${currentSection.id}/`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: sectionDraft.title,
+            description: sectionDraft.description,
+            ragamId: sectionDraft.ragamId ? Number(sectionDraft.ragamId) : null,
+            noTalam: sectionDraft.noTalam,
+            startNotesGap: sectionDraft.startNotesGap === "" ? "0" : sectionDraft.startNotesGap,
+            position: sectionDraft.position === "" ? 0 : Number(sectionDraft.position),
+            notes: sectionAlignment.notes.join(" "),
+            lyrics: sectionAlignment.lyrics.join(" "),
+            gamakam: sectionAlignment.gamakam.join(" "),
+            subnotes: sectionAlignment.subnotes.join(" "),
+          }),
+        },
+      );
+      replaceExerciseInState(data.exercise);
+      setSectionStatus("Section saved.");
+    } catch (err) {
+      setSectionError(err?.message || "Could not save section.");
+    } finally {
+      setSavingSection(false);
+    }
+  };
+
+  const handleAddSection = async () => {
+    if (!currentExercise) return;
+    setCreatingSection(true);
+    setSectionStatus("");
+    setSectionError("");
+    try {
+      const data = await apiFetch(`/api/admin/exercises/${currentExercise.id}/sections/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `Section ${sections.length + 1}`,
+          notes: "S",
+        }),
+      });
+      replaceExerciseInState(data.exercise);
+      setSelectedSectionId(String(data.section.id));
+      setSectionStatus("New section added.");
+    } catch (err) {
+      setSectionError(err?.message || "Could not add section.");
+    } finally {
+      setCreatingSection(false);
+    }
+  };
+
+  if (loading || user?.role !== "admin") {
+    return (
+      <main className="page">
+        <nav className="top-nav" aria-label="Main navigation">
+          <a href="/carnatic">Carnatic notes</a>
+          <a href="/shruthi">Shruthi tuner</a>
+          {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
+          <a href="/about">About &amp; guide</a>
+          <AccountMenu />
+        </nav>
+        {loading ? (
+          <p className="status" role="status">Checking your account…</p>
+        ) : (
+          <section className="student-access-gate" role="region" aria-label="Access denied">
+            <h2>Access denied</h2>
+            <p>Exercise edit is available to admin users only.</p>
+          </section>
+        )}
+      </main>
+    );
+  }
+
+  return (
+    <main className="page">
+      <nav className="top-nav" aria-label="Main navigation">
+        <a href="/carnatic">Carnatic notes</a>
+        <a href="/shruthi">Shruthi tuner</a>
+        {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
+        <a href="/vocal-studio">Vocal synth</a>
+        <span aria-current="page">Exercise edit</span>
+        <a href="/about">About &amp; guide</a>
+        <AccountMenu />
+      </nav>
+
+      <header className="heading">
+        <p className="eyebrow">Admin Editor</p>
+        <h1>Edit Exercises &amp; Sections</h1>
+      </header>
+
+      {curriculumError && (
+        <p className="curriculum-api-error" role="alert">
+          Could not load curriculum ({curriculumError}).
+        </p>
+      )}
+
+      {curriculumLoading ? (
+        <p className="status" role="status">Loading exercises…</p>
+      ) : (
+        <section aria-label="Curriculum selection" style={cardStyle}>
+          <div style={gridStyle}>
+            <div>
+              <span
+                id="exercise-edit-session-label"
+                className="control-label"
+                style={{ display: "block", marginBottom: "0.3rem" }}
+              >
+                Session
+              </span>
+              <SessionTreeDropdown
+                labelledBy="exercise-edit-session-label"
+                sessions={sessions}
+                exercises={exercises}
+                selectedSessionId={selectedSessionId}
+                onSelectSession={handleSelectSession}
+              />
+            </div>
+
+            <label style={fieldLabelStyle}>
+              <span>Exercise</span>
+              <select
+                value={selectedExerciseId}
+                onChange={(e) => handleSelectExercise(e.target.value)}
+                style={inputStyle}
+              >
+                {!sessionExercises.length && <option value="">No exercises in session</option>}
+                {sessionExercises.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </section>
+      )}
+
+      {currentExercise && (
+        <>
+          <section aria-label="Exercise sections editor" style={cardStyle}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                gap: "0.75rem",
+                marginBottom: "1rem",
+              }}
+            >
+              <label style={{ ...fieldLabelStyle, flex: "1 1 260px" }}>
+                <span>Exercise Section</span>
+                <select
+                  value={selectedSectionId}
+                  onChange={(e) => setSelectedSectionId(e.target.value)}
+                  style={inputStyle}
+                  disabled={!sections.length}
+                >
+                  {!sections.length && <option value="">No sections for this exercise</option>}
+                  {sections.map((sec, idx) => (
+                    <option key={sec.id} value={sec.id}>
+                      {idx + 1}. {sec.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={handleAddSection}
+                disabled={creatingSection}
+              >
+                {creatingSection ? "Adding…" : "+ Add Section"}
+              </button>
+            </div>
+
+            {sectionDraft ? (
+              <form onSubmit={handleSaveSection}>
+                <div style={gridStyle}>
+                  <label style={fieldLabelStyle}>
+                    <span>Section Title</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={sectionDraft.title}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, title: e.target.value })}
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Section Ragam</span>
+                    <select
+                      value={sectionDraft.ragamId}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, ragamId: e.target.value })}
+                      style={inputStyle}
+                    >
+                      <option value="">None (inherit from exercise)</option>
+                      {ragams.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Position</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sectionDraft.position}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, position: e.target.value })}
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Start Notes Gap</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={sectionDraft.startNotesGap}
+                      onChange={(e) =>
+                        setSectionDraft({ ...sectionDraft, startNotesGap: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    marginBottom: "0.9rem",
+                    fontWeight: 500,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={sectionDraft.noTalam}
+                    onChange={(e) =>
+                      setSectionDraft({ ...sectionDraft, noTalam: e.target.checked })
+                    }
+                  />
+                  <span>No Talam</span>
+                </label>
+
+                <div style={{ display: "grid", gap: "0.85rem", marginBottom: "1rem" }}>
+                  <label style={fieldLabelStyle}>
+                    <span>Description</span>
+                    <textarea
+                      rows={2}
+                      value={sectionDraft.description}
+                      onChange={(e) =>
+                        setSectionDraft({ ...sectionDraft, description: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Notes</span>
+                    <textarea
+                      rows={3}
+                      required
+                      value={sectionDraft.notes}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, notes: e.target.value })}
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Lyrics</span>
+                    <textarea
+                      rows={3}
+                      value={sectionDraft.lyrics}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, lyrics: e.target.value })}
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Gamakam</span>
+                    <textarea
+                      rows={2}
+                      value={sectionDraft.gamakam}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, gamakam: e.target.value })}
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Subnotes</span>
+                    <textarea
+                      rows={2}
+                      value={sectionDraft.subnotes}
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, subnotes: e.target.value })}
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+                </div>
+
+                <div style={{ marginBottom: "1rem" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "0.5rem",
+                      marginBottom: "0.4rem",
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.92rem" }}>
+                      Aligned Section Array ({sectionAlignment.notes.length} columns)
+                    </strong>
+                    <span style={{ fontSize: "0.82rem", color: "#475569" }}>
+                      Empty fields stay blank; shorter fields pad with &quot;-&quot;; extra items are ignored.
+                    </span>
+                  </div>
+
+                  {sectionExtraWarnings.length > 0 && (
+                    <div
+                      role="status"
+                      style={{
+                        fontSize: "0.84rem",
+                        color: "#b45309",
+                        marginBottom: "0.45rem",
+                      }}
+                    >
+                      {sectionExtraWarnings.join(" ")}
+                    </div>
+                  )}
+
+                  {sectionAlignment.notes.length > 0 ? (
+                    <div
+                      style={{
+                        overflowX: "auto",
+                        border: "1px solid rgba(148, 163, 184, 0.45)",
+                        borderRadius: "8px",
+                        background: "#fff",
+                      }}
+                    >
+                      <table
+                        aria-label="Aligned section notes, lyrics, gamakam, and subnotes"
+                        style={{
+                          width: "max-content",
+                          minWidth: "100%",
+                          borderCollapse: "collapse",
+                          fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                          fontSize: "0.84rem",
+                        }}
+                      >
+                        <tbody>
+                          {[
+                            { label: "Notes", values: sectionAlignment.notes },
+                            { label: "Lyrics", values: sectionAlignment.lyrics },
+                            { label: "Gamakam", values: sectionAlignment.gamakam },
+                            { label: "Subnotes", values: sectionAlignment.subnotes },
+                          ].map((row) => (
+                            <tr key={row.label}>
+                              <th
+                                scope="row"
+                                style={{
+                                  position: "sticky",
+                                  left: 0,
+                                  background: "#f8fafc",
+                                  textAlign: "left",
+                                  padding: "0.4rem 0.65rem",
+                                  borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                  borderRight: "1px solid rgba(203, 213, 225, 0.9)",
+                                  fontFamily: "inherit",
+                                  fontWeight: 600,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {row.label}
+                              </th>
+                              {sectionAlignment.notes.map((_, colIdx) => (
+                                <td
+                                  key={colIdx}
+                                  style={{
+                                    padding: "0.4rem 0.55rem",
+                                    textAlign: "center",
+                                    borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                    borderRight: "1px solid rgba(226, 232, 240, 0.8)",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {row.values.length ? row.values[colIdx] : ""}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p style={{ fontSize: "0.86rem", color: "#64748b", margin: 0 }}>
+                      Enter space-separated notes above to preview the 4-row table.
+                    </p>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+                  <button type="submit" className="primary-btn" disabled={savingSection}>
+                    {savingSection ? "Saving Section…" : "Save Section"}
+                  </button>
+                  {sectionStatus && (
+                    <span role="status" style={{ color: "#15803d", fontWeight: 500 }}>
+                      {sectionStatus}
+                    </span>
+                  )}
+                  {sectionError && (
+                    <span role="alert" style={{ color: "#b91c1c", fontWeight: 500 }}>
+                      {sectionError}
+                    </span>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <p>This exercise has no sections yet. Click "+ Add Section" to create one.</p>
+            )}
+          </section>
+
+          {exerciseDraft && (
+            <section aria-label="Exercise variables editor" style={cardStyle}>
+              <h2 style={{ marginTop: 0, marginBottom: "0.9rem", fontSize: "1.15rem" }}>
+                Exercise Details
+              </h2>
+              <form onSubmit={handleSaveExercise}>
+                <div style={gridStyle}>
+                  <label style={fieldLabelStyle}>
+                    <span>Title</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={exerciseDraft.title}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, title: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Session</span>
+                    <select
+                      value={exerciseDraft.sessionId}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, sessionId: e.target.value })
+                      }
+                      style={inputStyle}
+                    >
+                      {sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Talam</span>
+                    <select
+                      value={exerciseDraft.talamId}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, talamId: e.target.value })
+                      }
+                      style={inputStyle}
+                    >
+                      {talams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.beats} beats)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Ragam</span>
+                    <select
+                      value={exerciseDraft.ragamId}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, ragamId: e.target.value })
+                      }
+                      style={inputStyle}
+                    >
+                      <option value="">None (Ragamalika)</option>
+                      {ragams.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Composer</span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={exerciseDraft.composerName}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, composerName: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Default BPM (20–300)</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={300}
+                      placeholder="Blank = 40"
+                      value={exerciseDraft.defaultBpm}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, defaultBpm: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Position</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={exerciseDraft.position}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, position: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "1rem",
+                    marginBottom: "0.9rem",
+                  }}
+                >
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={exerciseDraft.noteDurationFixed}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, noteDurationFixed: e.target.checked })
+                      }
+                    />
+                    <span>Note duration fixed</span>
+                  </label>
+
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={exerciseDraft.repeatToCompleteTalam}
+                      onChange={(e) =>
+                        setExerciseDraft({
+                          ...exerciseDraft,
+                          repeatToCompleteTalam: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>Repeat to complete Talam</span>
+                  </label>
+
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={exerciseDraft.completeTalamWithEmptyNotes}
+                      onChange={(e) =>
+                        setExerciseDraft({
+                          ...exerciseDraft,
+                          completeTalamWithEmptyNotes: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>Complete Talam with empty notes (;)</span>
+                  </label>
+                </div>
+
+                <div style={{ display: "grid", gap: "0.85rem", marginBottom: "1rem" }}>
+                  <label style={fieldLabelStyle}>
+                    <span>Description</span>
+                    <textarea
+                      rows={2}
+                      value={exerciseDraft.description}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, description: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Notes</span>
+                    <textarea
+                      rows={3}
+                      value={exerciseDraft.notes}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, notes: e.target.value })
+                      }
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Lyrics</span>
+                    <textarea
+                      rows={3}
+                      value={exerciseDraft.lyrics}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, lyrics: e.target.value })
+                      }
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Gamakam</span>
+                    <textarea
+                      rows={2}
+                      value={exerciseDraft.gamakam}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, gamakam: e.target.value })
+                      }
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Subnotes</span>
+                    <textarea
+                      rows={2}
+                      value={exerciseDraft.subnotes}
+                      onChange={(e) =>
+                        setExerciseDraft({ ...exerciseDraft, subnotes: e.target.value })
+                      }
+                      style={monoTextareaStyle}
+                    />
+                  </label>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+                  <button type="submit" className="primary-btn" disabled={savingExercise}>
+                    {savingExercise ? "Saving Exercise…" : "Save Exercise"}
+                  </button>
+                  {exerciseStatus && (
+                    <span role="status" style={{ color: "#15803d", fontWeight: 500 }}>
+                      {exerciseStatus}
+                    </span>
+                  )}
+                  {exerciseError && (
+                    <span role="alert" style={{ color: "#b91c1c", fontWeight: 500 }}>
+                      {exerciseError}
+                    </span>
+                  )}
+                </div>
+              </form>
+            </section>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

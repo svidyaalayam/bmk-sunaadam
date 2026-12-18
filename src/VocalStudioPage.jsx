@@ -19,6 +19,7 @@ function normalizeExerciseSections(exercise) {
         ? section.lyrics
         : parseLyrics(section.lyrics || ""),
       gamakam: section.gamakam || "",
+      subnotes: section.subnotes || "",
     }));
   }
   return [
@@ -34,6 +35,7 @@ function normalizeExerciseSections(exercise) {
         ? exercise.lyrics
         : parseLyrics(exercise.lyrics || ""),
       gamakam: exercise.gamakam || "",
+      subnotes: exercise.subnotes || "",
     },
   ];
 }
@@ -191,6 +193,7 @@ export default function VocalStudioPage() {
         <a href="/shruthi">Shruthi tuner</a>
         {!loading && user && <a href="/quiz">Quiz &amp; Exams</a>}
         <span aria-current="page">Vocal synth</span>
+        <a href="/exercise-edit">Exercise edit</a>
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>

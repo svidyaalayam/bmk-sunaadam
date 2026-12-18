@@ -198,6 +198,7 @@ class Exercise(models.Model):
     notes = models.TextField()
     lyrics = models.TextField(blank=True, default="")
     gamakam = models.TextField(blank=True, default="")
+    subnotes = models.TextField(blank=True, default="")
     session = models.ForeignKey(Session, related_name="exercises", on_delete=models.CASCADE)
     talam = models.ForeignKey(Talam, related_name="exercises", on_delete=models.PROTECT)
     melakarta = models.ForeignKey(
@@ -281,6 +282,7 @@ class Exercise(models.Model):
             "notes": self.notes,
             "lyrics": self.lyrics,
             "gamakam": self.gamakam,
+            "subnotes": self.subnotes,
             "sessionId": self.session_id,
             "talamId": self.talam_id,
             "talamBeats": self.talam.beats,
@@ -298,6 +300,7 @@ class Exercise(models.Model):
             "ragamName": self.ragam.name if self.ragam else "",
             "composerName": self.composer.name if self.composer_id else "",
             "defaultBpm": self.default_bpm,
+            "position": self.position,
             "ragamArohanam": self.ragam.arohanam if self.ragam else "",
             "ragamAvarohanam": self.ragam.avarohanam if self.ragam else "",
             "ragamDescription": self.ragam.description if self.ragam else "",
@@ -344,6 +347,7 @@ class ExerciseSection(models.Model):
     notes = models.TextField()
     lyrics = models.TextField(blank=True, default="")
     gamakam = models.TextField(blank=True, default="")
+    subnotes = models.TextField(blank=True, default="")
     position = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -367,6 +371,7 @@ class ExerciseSection(models.Model):
             "notes": self.notes,
             "lyrics": self.lyrics,
             "gamakam": self.gamakam,
+            "subnotes": self.subnotes,
             "position": self.position,
         }
 

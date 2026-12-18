@@ -7,6 +7,8 @@ import {
   noteDurationUnits,
   parseCarnaticNotes,
   parseGamakams,
+  parseSubnotes,
+  buildSectionAlignmentData,
 } from "../src/carnatic.js";
 import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
 import { buildExpectedNoteTimeline } from "../src/frequencyAnalysis.js";
@@ -154,4 +156,32 @@ test("combined playback part uses notes as lyric tokens for sections without lyr
   assert.equal(schedule.length, 1);
   assert.deepEqual(schedule[0].lyrics, ["sa", "-", "ga", "ma", "P", "D", "N", "S\u0307"]);
   assert.deepEqual(schedule[0].displayLyrics, ["sa", "-", "ga", "ma", "P", "D", "N", "S\u0307"]);
+});
+
+test("separate subnotes field aligns with notes and defaults missing entries to '-'", () => {
+  const notes = parseCarnaticNotes("S R G M");
+  const subnotes = parseSubnotes("- R1,G1 -");
+  const schedule = buildTableSchedule(
+    [{ id: 1, title: "Main", notes, lyrics: [], gamakams: [], subnotes }],
+    4,
+    [true, false, false, false],
+    60,
+  );
+
+  assert.equal(schedule.length, 1);
+  assert.deepEqual(schedule[0].subnotes, ["-", "R1,G1", "-", "-"]);
+});
+
+test("buildSectionAlignmentData matches notes length, pads with '-', truncates extras, and preserves empty fields", () => {
+  const aligned = buildSectionAlignmentData({
+    notes: "S R G M",
+    lyrics: "sa ri",
+    gamakam: "",
+    subnotes: "- R1,G1 - - extra1 extra2",
+  });
+
+  assert.deepEqual(aligned.notes, ["S", "R", "G", "M"]);
+  assert.deepEqual(aligned.lyrics, ["sa", "ri", "-", "-"]);
+  assert.deepEqual(aligned.gamakam, []);
+  assert.deepEqual(aligned.subnotes, ["-", "R1,G1", "-", "-"]);
 });

@@ -131,6 +131,7 @@ class ExerciseSectionInline(admin.StackedInline):
         "notes",
         "lyrics",
         "gamakam",
+        "subnotes",
         "position",
     )
 
@@ -334,6 +335,7 @@ def _exercise_to_export_dict(exercise):
         "notes": exercise.notes,
         "lyrics": exercise.lyrics,
         "gamakam": exercise.gamakam,
+        "subnotes": exercise.subnotes,
         "position": exercise.position,
         "note_duration_fixed": exercise.note_duration_fixed,
         "repeat_to_complete_talam": exercise.repeat_to_complete_talam,
@@ -353,6 +355,7 @@ def _exercise_to_export_dict(exercise):
                 "notes": s.notes,
                 "lyrics": s.lyrics,
                 "gamakam": s.gamakam,
+                "subnotes": s.subnotes,
                 "position": s.position,
             }
             for s in sections
@@ -403,6 +406,7 @@ def _import_exercise_from_dict(data):
         notes=data.get("notes", ""),
         lyrics=data.get("lyrics", ""),
         gamakam=data.get("gamakam", ""),
+        subnotes=data.get("subnotes", ""),
         position=data.get("position", 0),
         note_duration_fixed=data.get("note_duration_fixed", False),
         repeat_to_complete_talam=data.get("repeat_to_complete_talam", True),
@@ -434,6 +438,7 @@ def _import_exercise_from_dict(data):
             notes=sec_data.get("notes", ""),
             lyrics=sec_data.get("lyrics", ""),
             gamakam=sec_data.get("gamakam", ""),
+            subnotes=sec_data.get("subnotes", ""),
             position=sec_data.get("position", 0),
         )
         section_title_to_id[sec.title.strip().lower()] = sec.id

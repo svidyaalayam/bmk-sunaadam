@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from django.contrib.auth import get_user_model, logout
@@ -17,7 +18,9 @@ from .models import (
     CarnaticExamQuestion,
     CarnaticExamTopic,
     ClassHomework,
+    Composer,
     Exercise,
+    ExerciseSection,
     HomeworkCompletion,
     Lesson,
     Melakarta,
@@ -182,6 +185,7 @@ def redacted_exercise_dict(exercise, access_status="none"):
         "notes": "",
         "lyrics": "",
         "gamakam": "",
+        "subnotes": "",
         "sessionId": exercise.session_id,
         "talamId": exercise.talam_id,
         "talamBeats": exercise.talam.beats,
@@ -1474,3 +1478,209 @@ def revoke_exercise_access(request, access_id):
 
     access.delete()
     return JsonResponse({"removed": True, "accessId": access_id})
+
+
+def _require_admin_json(request):
+    if not request.user.is_authenticated:
+        return None, JsonResponse({"error": "Sign in to edit exercises."}, status=401)
+    inactive_resp = _ensure_active_authenticated(request)
+    if inactive_resp:
+        return None, inactive_resp
+    if user_role(request.user) != UserProfile.Role.ADMIN:
+        return None, JsonResponse({"error": "Only admin users can edit exercises."}, status=403)
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, JsonResponse({"error": "Invalid JSON body."}, status=400)
+    if not isinstance(payload, dict):
+        return None, JsonResponse({"error": "JSON body must be an object."}, status=400)
+    return payload, None
+
+
+def _parse_optional_ragam(raw_ragam_id):
+    if raw_ragam_id in (None, "", "none"):
+        return None, None
+    try:
+        ragam = Ragam.objects.get(id=int(raw_ragam_id))
+    except (ValueError, TypeError, Ragam.DoesNotExist):
+        return None, JsonResponse({"error": "Selected ragam was not found."}, status=400)
+    return ragam, None
+
+
+def _parse_non_negative_int(value, field_name):
+    try:
+        parsed = int(value)
+    except (ValueError, TypeError):
+        return None, JsonResponse({"error": f"{field_name} must be an integer."}, status=400)
+    if parsed < 0:
+        return None, JsonResponse({"error": f"{field_name} must be 0 or greater."}, status=400)
+    return parsed, None
+
+
+def admin_update_exercise(request, exercise_id):
+    if request.method not in {"PATCH", "PUT"}:
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    payload, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    exercise = Exercise.objects.filter(id=exercise_id).first()
+    if not exercise:
+        return JsonResponse({"error": "Exercise not found."}, status=404)
+
+    if "title" in payload:
+        title = str(payload.get("title") or "").strip()
+        if not title:
+            return JsonResponse({"error": "Exercise title is required."}, status=400)
+        exercise.title = title[:120]
+    if "description" in payload:
+        exercise.description = str(payload.get("description") or "")
+    if "notes" in payload:
+        exercise.notes = str(payload.get("notes") or "")
+    if "lyrics" in payload:
+        exercise.lyrics = str(payload.get("lyrics") or "")
+    if "gamakam" in payload:
+        exercise.gamakam = str(payload.get("gamakam") or "")
+    if "subnotes" in payload:
+        exercise.subnotes = str(payload.get("subnotes") or "")
+
+    if "sessionId" in payload:
+        try:
+            exercise.session = Session.objects.get(id=int(payload["sessionId"]))
+        except (ValueError, TypeError, Session.DoesNotExist):
+            return JsonResponse({"error": "Selected session was not found."}, status=400)
+    if "talamId" in payload:
+        try:
+            exercise.talam = Talam.objects.get(id=int(payload["talamId"]))
+        except (ValueError, TypeError, Talam.DoesNotExist):
+            return JsonResponse({"error": "Selected talam was not found."}, status=400)
+    if "ragamId" in payload:
+        ragam, ragam_err = _parse_optional_ragam(payload.get("ragamId"))
+        if ragam_err:
+            return ragam_err
+        exercise.ragam = ragam
+        exercise.melakarta = ragam.melakarta if ragam else None
+    if "composerName" in payload:
+        composer_name = str(payload.get("composerName") or "").strip()[:120]
+        exercise.composer = (
+            Composer.objects.get_or_create(name=composer_name)[0]
+            if composer_name
+            else None
+        )
+    if "defaultBpm" in payload:
+        raw_bpm = payload.get("defaultBpm")
+        if raw_bpm in (None, ""):
+            exercise.default_bpm = None
+        else:
+            try:
+                bpm = int(raw_bpm)
+            except (ValueError, TypeError):
+                return JsonResponse({"error": "Default BPM must be a whole number."}, status=400)
+            if bpm < 20 or bpm > 300:
+                return JsonResponse({"error": "Default BPM must be between 20 and 300."}, status=400)
+            exercise.default_bpm = bpm
+    if "position" in payload:
+        pos, pos_err = _parse_non_negative_int(payload.get("position"), "Position")
+        if pos_err:
+            return pos_err
+        exercise.position = pos
+    if "noteDurationFixed" in payload:
+        exercise.note_duration_fixed = bool(payload.get("noteDurationFixed"))
+    if "repeatToCompleteTalam" in payload:
+        exercise.repeat_to_complete_talam = bool(payload.get("repeatToCompleteTalam"))
+    if "completeTalamWithEmptyNotes" in payload:
+        exercise.complete_talam_with_empty_notes = bool(payload.get("completeTalamWithEmptyNotes"))
+
+    exercise.save()
+    return JsonResponse({"exercise": exercise.as_dict()})
+
+
+def _apply_section_payload(section, payload):
+    if "title" in payload:
+        title = str(payload.get("title") or "").strip()
+        if not title:
+            return JsonResponse({"error": "Section title is required."}, status=400)
+        section.title = title[:120]
+    if "description" in payload:
+        section.description = str(payload.get("description") or "")
+    if "ragamId" in payload:
+        ragam, ragam_err = _parse_optional_ragam(payload.get("ragamId"))
+        if ragam_err:
+            return ragam_err
+        section.ragam = ragam
+    if "noTalam" in payload:
+        section.no_talam = bool(payload.get("noTalam"))
+    if "startNotesGap" in payload:
+        raw_gap = payload.get("startNotesGap")
+        try:
+            gap = Decimal(str(raw_gap if raw_gap not in (None, "") else "0"))
+        except InvalidOperation:
+            return JsonResponse({"error": "Start notes gap must be a number."}, status=400)
+        if gap < 0 or (gap * 2) % 1 != 0:
+            return JsonResponse({"error": "Start notes gap must be 0 or a multiple of 0.5."}, status=400)
+        section.start_notes_gap = gap
+    if "notes" in payload:
+        notes = str(payload.get("notes") or "")
+        if not notes.strip():
+            return JsonResponse({"error": "Section notes cannot be empty."}, status=400)
+        section.notes = notes
+    if "lyrics" in payload:
+        section.lyrics = str(payload.get("lyrics") or "")
+    if "gamakam" in payload:
+        section.gamakam = str(payload.get("gamakam") or "")
+    if "subnotes" in payload:
+        section.subnotes = str(payload.get("subnotes") or "")
+    if "position" in payload:
+        pos, pos_err = _parse_non_negative_int(payload.get("position"), "Position")
+        if pos_err:
+            return pos_err
+        section.position = pos
+    return None
+
+
+def admin_create_exercise_section(request, exercise_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    payload, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    exercise = Exercise.objects.filter(id=exercise_id).first()
+    if not exercise:
+        return JsonResponse({"error": "Exercise not found."}, status=404)
+
+    next_position = (
+        exercise.sections.order_by("-position").values_list("position", flat=True).first() or 0
+    ) + 1
+    section = ExerciseSection(
+        exercise=exercise,
+        title="New Section",
+        notes="S",
+        position=next_position,
+    )
+    err = _apply_section_payload(section, payload)
+    if err:
+        return err
+    section.save()
+    return JsonResponse({"section": section.as_dict(), "exercise": exercise.as_dict()}, status=201)
+
+
+def admin_update_exercise_section(request, exercise_id, section_id):
+    if request.method not in {"PATCH", "PUT"}:
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    payload, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    section = ExerciseSection.objects.select_related("exercise").filter(
+        id=section_id,
+        exercise_id=exercise_id,
+    ).first()
+    if not section:
+        return JsonResponse({"error": "Exercise section not found."}, status=404)
+
+    err = _apply_section_payload(section, payload)
+    if err:
+        return err
+    section.save()
+    return JsonResponse({"section": section.as_dict(), "exercise": section.exercise.as_dict()})

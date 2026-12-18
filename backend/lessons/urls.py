@@ -29,6 +29,9 @@ from .views import (
     practice_recording_rating,
     practice_recordings,
     grant_exercise_access,
+    admin_create_exercise_section,
+    admin_update_exercise,
+    admin_update_exercise_section,
     record_exercise_part_listen,
     request_exercise_access,
     revoke_exercise_access,
@@ -126,5 +129,20 @@ urlpatterns = [
         "recordings/<int:recording_id>/audio/",
         practice_recording_audio,
         name="practice-recording-audio",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/",
+        admin_update_exercise,
+        name="admin-update-exercise",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/sections/",
+        admin_create_exercise_section,
+        name="admin-create-exercise-section",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/sections/<int:section_id>/",
+        admin_update_exercise_section,
+        name="admin-update-exercise-section",
     ),
 ]

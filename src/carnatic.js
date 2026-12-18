@@ -64,6 +64,41 @@ export function alignGamakamsToNotes(notes, gamakams) {
   return notes.map((_, index) => String(gamakams[index] ?? "").trim() || "-");
 }
 
+export function parseSubnotes(subnotesString = "") {
+  return String(subnotesString || "").trim().split(/\s+/).filter(Boolean);
+}
+
+export function alignSubnotesToNotes(notes, subnotes) {
+  if (!Array.isArray(subnotes) || !subnotes.length) return [];
+  return notes.map((_, index) => String(subnotes[index] ?? "").trim() || "-");
+}
+
+export function splitSpaceTokens(value = "") {
+  return String(value || "").trim().split(/\s+/).filter(Boolean);
+}
+
+export function alignTokensToNotesLength(noteCount, rawValue = "") {
+  const tokens = splitSpaceTokens(rawValue);
+  if (!tokens.length || noteCount <= 0) return [];
+  return Array.from({ length: noteCount }, (_, index) => tokens[index] ?? "-");
+}
+
+export function buildSectionAlignmentData({
+  notes = "",
+  lyrics = "",
+  gamakam = "",
+  subnotes = "",
+} = {}) {
+  const notesArray = splitSpaceTokens(notes);
+  const count = notesArray.length;
+  return {
+    notes: notesArray,
+    lyrics: alignTokensToNotesLength(count, lyrics),
+    gamakam: alignTokensToNotesLength(count, gamakam),
+    subnotes: alignTokensToNotesLength(count, subnotes),
+  };
+}
+
 export function buildSectionRows(notes) {
   return notes.length ? [notes.map((note) => [note])] : [];
 }
@@ -343,6 +378,7 @@ function buildSectionSequenceContent(
   includeLyrics,
   showGapMarkers = applyGaps,
   includeGamakams = false,
+  includeSubnotes = false,
 ) {
   const notes = [];
   const displayNotes = [];
@@ -350,6 +386,7 @@ function buildSectionSequenceContent(
   const lyrics = [];
   const displayLyrics = [];
   const gamakams = [];
+  const subnotes = [];
   const nonRepeatingNoteIndices = [];
   const displayNonRepeatingNoteIndices = [];
   const audioToDisplayNoteIndices = [];
@@ -383,6 +420,7 @@ function buildSectionSequenceContent(
       noteSwaraIntervals.push(null);
       if (includeLyrics) lyrics.push("");
       if (includeGamakams) gamakams.push("-");
+      if (includeSubnotes) subnotes.push("-");
     }
     insertedGapCount += gapUnits / 4;
     phaseUnits = normalizeTalamPhase(phaseUnits + gapUnits, talamUnits);
@@ -405,6 +443,12 @@ function buildSectionSequenceContent(
         : Array.from({ length: section.notes.length }, () => "-");
       gamakams.push(...sectionGamakams);
     }
+    if (includeSubnotes) {
+      const sectionSubnotes = section.subnotes?.length
+        ? alignSubnotesToNotes(section.notes, section.subnotes)
+        : Array.from({ length: section.notes.length }, () => "-");
+      subnotes.push(...sectionSubnotes);
+    }
     const noteUnits = section.notes.reduce(
       (total, note) => total + noteDurationUnits(note),
       0,
@@ -419,6 +463,7 @@ function buildSectionSequenceContent(
     lyrics: includeLyrics ? lyrics : [],
     displayLyrics: includeLyrics ? displayLyrics : [],
     gamakams: includeGamakams ? gamakams : [],
+    subnotes: includeSubnotes ? subnotes : [],
     nonRepeatingNoteIndices,
     displayNonRepeatingNoteIndices,
     audioToDisplayNoteIndices,
@@ -548,6 +593,7 @@ export function buildTableSchedule(
           .filter(Boolean);
         const hasLyrics = selectedSections.some((section) => section.lyrics?.length);
         const hasGamakams = selectedSections.some((section) => section.gamakams?.length);
+        const hasSubnotes = selectedSections.some((section) => section.subnotes?.length);
         const noTalam = selectedSections.length > 0
           && selectedSections.every((section) => section.noTalam);
         const repeatCount = Math.max(1, step.repeatCount || 1);
@@ -566,6 +612,7 @@ export function buildTableSchedule(
             hasLyrics,
             showActualGapMarkers ? "actual" : true,
             hasGamakams,
+            hasSubnotes,
           );
           if (!noTalam && !excludedPartKeys.includes(partKey)) {
             phase = content.phase;
@@ -594,6 +641,7 @@ export function buildTableSchedule(
             lyrics: content.lyrics,
             displayLyrics: content.displayLyrics,
             gamakams: content.gamakams,
+            subnotes: content.subnotes,
             nonRepeatingNoteIndices: content.nonRepeatingNoteIndices,
             displayNonRepeatingNoteIndices: content.displayNonRepeatingNoteIndices,
             audioToDisplayNoteIndices: content.audioToDisplayNoteIndices,
@@ -647,6 +695,7 @@ export function buildTableSchedule(
           Boolean(section.lyrics?.length),
           showActualGapMarkers ? "actual" : true,
           Boolean(section.gamakams?.length),
+          Boolean(section.subnotes?.length),
         );
         const partKey = section.noTalam
           ? `section-${section.id ?? sectionIndex}-no-talam`
@@ -663,6 +712,7 @@ export function buildTableSchedule(
           lyrics: content.lyrics,
           displayLyrics: content.displayLyrics,
           gamakams: content.gamakams,
+          subnotes: content.subnotes,
           nonRepeatingNoteIndices: content.nonRepeatingNoteIndices,
           displayNonRepeatingNoteIndices: content.displayNonRepeatingNoteIndices,
           audioToDisplayNoteIndices: content.audioToDisplayNoteIndices,
@@ -684,6 +734,7 @@ export function buildTableSchedule(
     const notes = entry.notes || section?.notes || [];
     const lyrics = entry.lyrics || section?.lyrics || [];
     const gamakams = entry.gamakams || section?.gamakams || [];
+    const subnotes = entry.subnotes || section?.subnotes || [];
     const noTalam = Boolean(entry.noTalam ?? section?.noTalam);
     if (!section || !notes.length) return [];
     const duration = getTableDuration(
@@ -729,6 +780,7 @@ export function buildTableSchedule(
       lyrics,
       displayLyrics: entry.displayLyrics || lyrics,
       gamakams,
+      subnotes,
       beats,
       cyclesPerRow,
       notesPerBeat: entry.notesPerBeat,

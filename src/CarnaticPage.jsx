@@ -17,6 +17,7 @@ import {
   noteDurationUnits,
   parseLyrics,
   parseGamakams,
+  parseSubnotes,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
 } from "./carnatic";
@@ -1346,6 +1347,7 @@ export default function CarnaticPage() {
         notes: currentExercise.notes,
         lyrics: currentExercise.lyrics,
         gamakam: currentExercise.gamakam || "",
+        subnotes: currentExercise.subnotes || "",
         talamName: currentTalam?.name || currentExercise.talamName,
         ragamName: selectedRagam?.name || currentExercise.ragamName,
         repeatToCompleteTalam,
@@ -3509,6 +3511,7 @@ export default function CarnaticPage() {
         <a href="/shruthi">Shruthi tuner</a>
         {!authLoading && user && <a href="/quiz">Quiz &amp; Exams</a>}
         {user?.role === "admin" && <a href="/vocal-studio">Vocal synth</a>}
+        {user?.role === "admin" && <a href="/exercise-edit">Exercise edit</a>}
         <a href="/about">About &amp; guide</a>
         <AccountMenu />
       </nav>
@@ -4410,6 +4413,8 @@ function getExerciseSections(exercise, selectedRagam = null) {
       lyrics: parseLyrics(section.lyrics),
       gamakam: section.gamakam || "",
       gamakams: parseGamakams(section.gamakam || ""),
+      subnotesRaw: section.subnotes || "",
+      subnotes: parseSubnotes(section.subnotes || ""),
     }));
   }
   return [{
@@ -4420,6 +4425,8 @@ function getExerciseSections(exercise, selectedRagam = null) {
     lyrics: parseLyrics(exercise.lyrics),
     gamakam: exercise.gamakam || "",
     gamakams: parseGamakams(exercise.gamakam || ""),
+    subnotesRaw: exercise.subnotes || "",
+    subnotes: parseSubnotes(exercise.subnotes || ""),
   }];
 }
 

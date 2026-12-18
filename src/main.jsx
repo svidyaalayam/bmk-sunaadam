@@ -7,6 +7,7 @@ import CarnaticExamsPage from "./CarnaticExamsPage";
 import QuizPage from "./QuizPage";
 import ShruthiPage from "./ShruthiPage";
 import VocalStudioPage from "./VocalStudioPage";
+import ExerciseEditPage from "./ExerciseEditPage";
 import { AuthProvider } from "./auth";
 import "./index.css";
 
@@ -23,7 +24,9 @@ const Page =
             ? App
             : window.location.pathname === "/vocal-studio"
               ? VocalStudioPage
-              : CarnaticPage;
+              : window.location.pathname === "/exercise-edit"
+                ? ExerciseEditPage
+                : CarnaticPage;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
