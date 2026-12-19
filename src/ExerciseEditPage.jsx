@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
-import { buildSectionAlignmentData, splitSpaceTokens } from "./carnatic";
+import {
+  buildSectionAlignmentData,
+  splitSpaceTokens,
+  updateAlignedSectionToken,
+} from "./carnatic";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 
 function exerciseToDraft(exercise) {
@@ -103,6 +107,7 @@ export default function ExerciseEditPage() {
   const [creatingSection, setCreatingSection] = useState(false);
   const [sectionStatus, setSectionStatus] = useState("");
   const [sectionError, setSectionError] = useState("");
+  const [editingCell, setEditingCell] = useState(null);
 
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
@@ -204,7 +209,22 @@ export default function ExerciseEditPage() {
     setSectionDraft(sectionToDraft(currentSection));
     setSectionStatus("");
     setSectionError("");
+    setEditingCell(null);
   }, [currentSection]);
+
+  const commitEditingCell = (cell = editingCell) => {
+    if (!cell || !sectionDraft) return;
+    const { rowKey, colIdx, value } = cell;
+    const updatedField = updateAlignedSectionToken({
+      rawValue: sectionDraft[rowKey],
+      noteCount: sectionAlignment.notes.length,
+      colIdx,
+      nextToken: value,
+      allowEmpty: rowKey !== "notes",
+    });
+    setSectionDraft((prev) => (prev ? { ...prev, [rowKey]: updatedField } : prev));
+    setEditingCell(null);
+  };
 
   const handleSelectSession = (nextSessionId) => {
     setSelectedSessionId(String(nextSessionId));
@@ -595,7 +615,7 @@ export default function ExerciseEditPage() {
                       Aligned Section Array ({sectionAlignment.notes.length} columns)
                     </strong>
                     <span style={{ fontSize: "0.82rem", color: "#475569" }}>
-                      Empty fields stay blank; shorter fields pad with &quot;-&quot;; extra items are ignored.
+                      Click any cell to edit. Empty fields stay blank; shorter fields pad with &quot;-&quot;; extra items are ignored.
                     </span>
                   </div>
 
@@ -633,12 +653,12 @@ export default function ExerciseEditPage() {
                       >
                         <tbody>
                           {[
-                            { label: "Notes", values: sectionAlignment.notes },
-                            { label: "Lyrics", values: sectionAlignment.lyrics },
-                            { label: "Gamakam", values: sectionAlignment.gamakam },
-                            { label: "Subnotes", values: sectionAlignment.subnotes },
+                            { key: "notes", label: "Notes", values: sectionAlignment.notes },
+                            { key: "lyrics", label: "Lyrics", values: sectionAlignment.lyrics },
+                            { key: "gamakam", label: "Gamakam", values: sectionAlignment.gamakam },
+                            { key: "subnotes", label: "Subnotes", values: sectionAlignment.subnotes },
                           ].map((row) => (
-                            <tr key={row.label}>
+                            <tr key={row.key}>
                               <th
                                 scope="row"
                                 style={{
@@ -656,20 +676,72 @@ export default function ExerciseEditPage() {
                               >
                                 {row.label}
                               </th>
-                              {sectionAlignment.notes.map((_, colIdx) => (
-                                <td
-                                  key={colIdx}
-                                  style={{
-                                    padding: "0.4rem 0.55rem",
-                                    textAlign: "center",
-                                    borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
-                                    borderRight: "1px solid rgba(226, 232, 240, 0.8)",
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  {row.values.length ? row.values[colIdx] : ""}
-                                </td>
-                              ))}
+                              {sectionAlignment.notes.map((_, colIdx) => {
+                                const cellText = row.values.length ? row.values[colIdx] : "";
+                                const isEditing =
+                                  editingCell?.rowKey === row.key && editingCell?.colIdx === colIdx;
+                                return (
+                                  <td
+                                    key={colIdx}
+                                    onClick={() => {
+                                      if (!isEditing) {
+                                        setEditingCell({
+                                          rowKey: row.key,
+                                          colIdx,
+                                          value: cellText,
+                                        });
+                                      }
+                                    }}
+                                    title={`Click to edit ${row.label} column ${colIdx + 1}`}
+                                    style={{
+                                      padding: isEditing ? "0.2rem 0.25rem" : "0.4rem 0.55rem",
+                                      textAlign: "center",
+                                      borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                      borderRight: "1px solid rgba(226, 232, 240, 0.8)",
+                                      whiteSpace: "nowrap",
+                                      cursor: "pointer",
+                                      minWidth: "2.6rem",
+                                      background: isEditing ? "#eff6ff" : "transparent",
+                                    }}
+                                  >
+                                    {isEditing ? (
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        aria-label={`Edit ${row.label} column ${colIdx + 1}`}
+                                        value={editingCell.value}
+                                        onChange={(e) =>
+                                          setEditingCell((prev) =>
+                                            prev ? { ...prev, value: e.target.value } : prev,
+                                          )
+                                        }
+                                        onBlur={() => commitEditingCell()}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            commitEditingCell();
+                                          } else if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            setEditingCell(null);
+                                          }
+                                        }}
+                                        style={{
+                                          width: `${Math.max(4, editingCell.value.length + 2)}ch`,
+                                          minWidth: "3.2rem",
+                                          padding: "0.2rem 0.35rem",
+                                          textAlign: "center",
+                                          font: "inherit",
+                                          border: "1px solid #2563eb",
+                                          borderRadius: "4px",
+                                          outline: "none",
+                                        }}
+                                      />
+                                    ) : (
+                                      cellText
+                                    )}
+                                  </td>
+                                );
+                              })}
                             </tr>
                           ))}
                         </tbody>

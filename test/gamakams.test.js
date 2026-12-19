@@ -9,6 +9,8 @@ import {
   parseGamakams,
   parseSubnotes,
   buildSectionAlignmentData,
+  updateAlignedSectionToken,
+  expandSubnotesForNote,
 } from "../src/carnatic.js";
 import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
 import { buildExpectedNoteTimeline } from "../src/frequencyAnalysis.js";
@@ -184,4 +186,77 @@ test("buildSectionAlignmentData matches notes length, pads with '-', truncates e
   assert.deepEqual(aligned.lyrics, ["sa", "ri", "-", "-"]);
   assert.deepEqual(aligned.gamakam, []);
   assert.deepEqual(aligned.subnotes, ["-", "R1,G1", "-", "-"]);
+});
+
+test("updateAlignedSectionToken updates a single cell and pads empty rows when initialized", () => {
+  assert.equal(
+    updateAlignedSectionToken({
+      rawValue: "",
+      noteCount: 4,
+      colIdx: 1,
+      nextToken: "R1,G1",
+      allowEmpty: true,
+    }),
+    "- R1,G1 - -",
+  );
+  assert.equal(
+    updateAlignedSectionToken({
+      rawValue: "",
+      noteCount: 4,
+      colIdx: 1,
+      nextToken: "",
+      allowEmpty: true,
+    }),
+    "",
+  );
+  assert.equal(
+    updateAlignedSectionToken({
+      rawValue: "S R G M",
+      noteCount: 4,
+      colIdx: 2,
+      nextToken: "G3",
+      allowEmpty: false,
+    }),
+    "S R G3 M",
+  );
+});
+
+test("expandSubnotesForNote ignores empty/'-' and splits comma-separated subnotes with ';' continuations", () => {
+  const plainEmpty = expandSubnotesForNote({
+    note: "P",
+    subnoteToken: "",
+    duration: 0.8,
+    startTime: 1.0,
+  });
+  assert.equal(plainEmpty.length, 1);
+  assert.equal(plainEmpty[0].note, "P");
+  assert.equal(plainEmpty[0].duration, 0.8);
+
+  const plainDash = expandSubnotesForNote({
+    note: "P",
+    subnoteToken: "-",
+    duration: 0.8,
+    startTime: 1.0,
+  });
+  assert.equal(plainDash.length, 1);
+  assert.equal(plainDash[0].note, "P");
+
+  const expanded = expandSubnotesForNote({
+    note: "P",
+    subnoteToken: "N,S+,P,;",
+    duration: 0.8,
+    startTime: 1.0,
+  });
+  assert.equal(expanded.length, 3);
+  assert.equal(expanded[0].note, "N");
+  assert.ok(Math.abs(expanded[0].time - 1.0) < 1e-9);
+  assert.ok(Math.abs(expanded[0].duration - 0.2) < 1e-9);
+
+  assert.equal(expanded[1].note, "S+");
+  assert.ok(Math.abs(expanded[1].time - 1.2) < 1e-9);
+  assert.ok(Math.abs(expanded[1].duration - 0.2) < 1e-9);
+
+  assert.equal(expanded[2].note, "P");
+  assert.ok(Math.abs(expanded[2].time - 1.4) < 1e-9);
+  assert.ok(Math.abs(expanded[2].duration - 0.4) < 1e-9);
 });

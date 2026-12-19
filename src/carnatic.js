@@ -99,6 +99,66 @@ export function buildSectionAlignmentData({
   };
 }
 
+export function updateAlignedSectionToken({
+  rawValue = "",
+  noteCount = 0,
+  colIdx = 0,
+  nextToken = "",
+  allowEmpty = true,
+} = {}) {
+  if (noteCount <= 0 || colIdx < 0 || colIdx >= noteCount) return rawValue;
+  const existing = alignTokensToNotesLength(noteCount, rawValue);
+  const cleaned = String(nextToken ?? "").trim().replace(/\s+/g, "_");
+  if (!existing.length && allowEmpty && !cleaned) {
+    return "";
+  }
+  const base = existing.length ? existing : Array.from({ length: noteCount }, () => "-");
+  base[colIdx] = cleaned || (allowEmpty ? "-" : base[colIdx]);
+  return base.join(" ");
+}
+
+export function expandSubnotesForNote({
+  note,
+  subnoteToken = "",
+  duration = 0,
+  startTime = 0,
+  swaraIntervals = null,
+  gamakamCurve = null,
+} = {}) {
+  const trimmed = String(subnoteToken || "").trim();
+  if (!trimmed || trimmed === "-") {
+    return [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
+  }
+
+  const tokens = trimmed.split(",").map((t) => t.trim()).filter(Boolean);
+  if (!tokens.length || tokens.every((t) => t.startsWith(";"))) {
+    return [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
+  }
+
+  const slotDuration = duration / tokens.length;
+  const expanded = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.startsWith(";")) {
+      if (expanded.length > 0) {
+        expanded[expanded.length - 1].duration += slotDuration;
+      }
+      continue;
+    }
+    expanded.push({
+      note: token,
+      time: startTime + i * slotDuration,
+      duration: slotDuration,
+      swaraIntervals,
+      gamakamCurve: expanded.length === 0 ? gamakamCurve : null,
+    });
+  }
+
+  return expanded.length
+    ? expanded
+    : [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
+}
+
 export function buildSectionRows(notes) {
   return notes.length ? [notes.map((note) => [note])] : [];
 }

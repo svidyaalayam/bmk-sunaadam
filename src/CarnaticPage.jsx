@@ -18,6 +18,7 @@ import {
   parseLyrics,
   parseGamakams,
   parseSubnotes,
+  expandSubnotesForNote,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
 } from "./carnatic";
@@ -1002,7 +1003,7 @@ export default function CarnaticPage() {
             : event.noteIndex;
 
         audioRef.current.playNote(
-          event.note,
+          event.playbackNote || event.note,
           currentShruthi,
           volume,
           noteSwaraIntervals?.[sourceNoteIndex]
@@ -1202,18 +1203,40 @@ export default function CarnaticPage() {
       : table?.repeatToCompleteTalam && noteSwaraIntervals?.length
         ? position.noteIndex % noteSwaraIntervals.length
         : position.noteIndex;
-    audioRef.current.playNote(
+    const resolvedIntervals = noteSwaraIntervals?.[sourceNoteIndex]
+      || table?.section?.swaraIntervals
+      || activeSwaraIntervals;
+    const resolvedGamakam = resolveNoteGamakamCurve(
       position.note,
+      table?.gamakams?.[sourceNoteIndex],
+      gamakamEnabled,
+    );
+    const expandedSingle = expandSubnotesForNote({
+      note: position.note,
+      subnoteToken: table?.subnotes?.[sourceNoteIndex] || "",
+      duration: position.duration,
+      startTime: 0,
+      swaraIntervals: resolvedIntervals,
+      gamakamCurve: resolvedGamakam,
+    });
+    const singleLegatoNotes = expandedSingle.slice(1).map((sub) => ({
+      offsetSec: sub.time,
+      note: sub.note,
+      duration: sub.duration,
+      swaraIntervals: sub.swaraIntervals,
+      gamakamCurve: sub.gamakamCurve,
+    }));
+    audioRef.current.playNote(
+      expandedSingle[0].note,
       activePlaybackShruthi,
       volume,
-      noteSwaraIntervals?.[sourceNoteIndex]
-        || table?.section?.swaraIntervals
-        || activeSwaraIntervals,
+      resolvedIntervals,
       activePlaybackInstrument,
       position.duration,
       0,
       null,
-      resolveNoteGamakamCurve(position.note, table?.gamakams?.[sourceNoteIndex], gamakamEnabled),
+      expandedSingle[0].gamakamCurve,
+      singleLegatoNotes.length ? singleLegatoNotes : null,
     );
   }, [
     playbackState,
@@ -2191,6 +2214,7 @@ export default function CarnaticPage() {
                 lyricToken: table.lyrics?.[resolvedSourceIndex] || "",
                 hasLyrics: Boolean(table.lyrics?.length),
                 gamakamToken: table.gamakams?.[resolvedSourceIndex] || "",
+                subnoteToken: table.subnotes?.[resolvedSourceIndex] || "",
                 swaraIntervals: table.noteSwaraIntervals?.[resolvedSourceIndex]
                   || table.section?.swaraIntervals
                   || activeSwaraIntervals,
@@ -2218,18 +2242,39 @@ export default function CarnaticPage() {
           if (current.note.startsWith(";")) {
             continuationDuration += noteDurationUnits(current.note) * current.secondsPerUnit;
           } else {
+            const noteDur = noteDurationUnits(current.note) * current.secondsPerUnit
+              + continuationDuration;
+            const gamakamCurve = resolveNoteGamakamCurve(
+              current.note,
+              current.gamakamToken,
+              gamakamEnabled,
+            );
+            const expandedSubnotes = expandSubnotesForNote({
+              note: current.note,
+              subnoteToken: current.subnoteToken || "",
+              duration: noteDur,
+              startTime: current.timestamp,
+              swaraIntervals: current.swaraIntervals,
+              gamakamCurve,
+            });
             tableNoteEvents.push({
               type: "note",
-              note: current.note,
+              note: expandedSubnotes[0].note,
               time: current.timestamp,
-              duration: noteDurationUnits(current.note) * current.secondsPerUnit
-                + continuationDuration,
+              duration: noteDur,
               volume,
               lyricToken: current.lyricToken,
               hasLyrics: current.hasLyrics,
               swaraIntervals: current.swaraIntervals,
-              gamakamCurve: resolveNoteGamakamCurve(current.note, current.gamakamToken, gamakamEnabled),
-              legatoNotes: [],
+              gamakamCurve: expandedSubnotes[0].gamakamCurve,
+              expandedSubnotes,
+              legatoNotes: expandedSubnotes.slice(1).map((sub) => ({
+                offsetSec: sub.time - current.timestamp,
+                note: sub.note,
+                duration: sub.duration,
+                swaraIntervals: sub.swaraIntervals,
+                gamakamCurve: sub.gamakamCurve,
+              })),
             });
             continuationDuration = 0;
           }
@@ -2244,13 +2289,15 @@ export default function CarnaticPage() {
         let activePhraseEvent = null;
         for (const noteEvent of tableNoteEvents) {
           if (gayakiStyle && noteEvent.hasLyrics && noteEvent.lyricToken === "-" && activePhraseEvent) {
-            activePhraseEvent.legatoNotes.push({
-              offsetSec: noteEvent.time - activePhraseEvent.time,
-              note: noteEvent.note,
-              duration: noteEvent.duration,
-              swaraIntervals: noteEvent.swaraIntervals,
-              gamakamCurve: noteEvent.gamakamCurve,
-            });
+            for (const sub of noteEvent.expandedSubnotes || [noteEvent]) {
+              activePhraseEvent.legatoNotes.push({
+                offsetSec: sub.time - activePhraseEvent.time,
+                note: sub.note,
+                duration: sub.duration,
+                swaraIntervals: sub.swaraIntervals,
+                gamakamCurve: sub.gamakamCurve,
+              });
+            }
             activePhraseEvent.duration = (noteEvent.time + noteEvent.duration) - activePhraseEvent.time;
           } else {
             audioEvents.push(noteEvent);
@@ -4758,6 +4805,20 @@ function buildScheduledAudioEvents(
           const gamakamCurve = isContinuation
             ? null
             : resolveNoteGamakamCurve(note, table.gamakams?.[sourceNoteIndex], gamakamEnabled);
+          const noteSwaraIntervals = table.noteSwaraIntervals?.[sourceNoteIndex]
+            || table.section?.swaraIntervals
+            || null;
+          const expandedSubnotes = isContinuation
+            ? []
+            : expandSubnotesForNote({
+              note,
+              subnoteToken: table.subnotes?.[sourceNoteIndex] || "",
+              duration: noteDuration,
+              startTime: noteStartTime,
+              swaraIntervals: noteSwaraIntervals,
+              gamakamCurve,
+            });
+          const primarySubnote = expandedSubnotes[0] || null;
           const lyricToken = table.lyrics?.[sourceNoteIndex] || "";
           const isLegatoContinuation = Boolean(
             gayakiStyle
@@ -4771,11 +4832,18 @@ function buildScheduledAudioEvents(
             time: noteStartTime,
             tableIndex,
             note,
+            playbackNote: primarySubnote ? primarySubnote.note : note,
             noteIndex,
             duration: noteDuration,
             phraseDuration: noteDuration,
-            gamakamCurve,
-            legatoNotes: [],
+            gamakamCurve: primarySubnote ? primarySubnote.gamakamCurve : gamakamCurve,
+            legatoNotes: expandedSubnotes.slice(1).map((sub) => ({
+              offsetSec: sub.time - noteStartTime,
+              note: sub.note,
+              duration: sub.duration,
+              swaraIntervals: sub.swaraIntervals,
+              gamakamCurve: sub.gamakamCurve,
+            })),
             isLegatoContinuation,
             beatStart,
             beatGroupStart: !noTalam && isBeatGroupStart(
@@ -4795,13 +4863,15 @@ function buildScheduledAudioEvents(
           };
 
           if (isLegatoContinuation) {
-            activePhraseEvent.legatoNotes.push({
-              offsetSec: noteStartTime - activePhraseEvent.time,
-              note,
-              duration: noteDuration,
-              swaraIntervals: table.noteSwaraIntervals?.[sourceNoteIndex] || table.section?.swaraIntervals || null,
-              gamakamCurve,
-            });
+            for (const sub of expandedSubnotes) {
+              activePhraseEvent.legatoNotes.push({
+                offsetSec: sub.time - activePhraseEvent.time,
+                note: sub.note,
+                duration: sub.duration,
+                swaraIntervals: sub.swaraIntervals,
+                gamakamCurve: sub.gamakamCurve,
+              });
+            }
             activePhraseEvent.phraseDuration = (noteStartTime + noteDuration) - activePhraseEvent.time;
           } else if (!isContinuation) {
             activePhraseEvent = scheduledEvent;
