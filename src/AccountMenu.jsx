@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch, useAuth } from "./auth";
+import { CARNATIC_INSTRUMENTS } from "./carnaticAudio";
 import { SHRUTHI_OPTIONS } from "./shruthiOptions";
 
 const EMPTY_FORM = {
@@ -13,6 +14,7 @@ const EMPTY_FORM = {
   learningMode: "",
   instrumentName: "",
   defaultShruthi: "normal-G",
+  defaultInstrument: "veena",
   password: "",
   passwordConfirm: "",
   acceptedTerms: false,
@@ -81,6 +83,7 @@ export default function AccountMenu() {
         learningMode: user.learningMode || "",
         instrumentName: user.instrumentName || "",
         defaultShruthi: user.defaultShruthi || "normal-G",
+        defaultInstrument: user.defaultInstrument || "veena",
       });
     }
   }, [view, user]);
@@ -100,6 +103,7 @@ export default function AccountMenu() {
       learningMode: user.learningMode || "",
       instrumentName: user.instrumentName || "",
       defaultShruthi: user.defaultShruthi || "normal-G",
+      defaultInstrument: user.defaultInstrument || "veena",
     } : EMPTY_FORM);
     setMessage("");
     setError("");
@@ -299,6 +303,13 @@ export default function AccountMenu() {
                       ))}
                     </select>
                   </label>
+                  <label>Default instrument
+                    <select name="defaultInstrument" value={form.defaultInstrument} onChange={updateField} required>
+                      {CARNATIC_INSTRUMENTS.map((option) => (
+                        <option value={option.id} key={option.id}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
                   <p className="account-helper">New accounts are created as students.</p>
                   <button type="submit" disabled={busy}>{busy ? "Creating account…" : "Register"}</button>
                   <button type="button" className="account-link" onClick={() => openView("login")}>Already registered? Sign in</button>
@@ -335,6 +346,13 @@ export default function AccountMenu() {
                             <option value={note.value} key={note.value}>{note.label}</option>
                           ))}
                         </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Default instrument
+                    <select name="defaultInstrument" value={form.defaultInstrument} onChange={updateField} required>
+                      {CARNATIC_INSTRUMENTS.map((option) => (
+                        <option value={option.id} key={option.id}>{option.label}</option>
                       ))}
                     </select>
                   </label>

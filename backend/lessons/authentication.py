@@ -25,6 +25,7 @@ SHRUTHI_VALUES = {
     *(f"normal-{note}" for note in ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")),
     *(f"higher-{note}" for note in ("C", "C#", "D", "D#")),
 }
+INSTRUMENT_VALUES = {"veena", "flute", "violin", "nadaswaram", "piano"}
 
 
 def _json_body(request):
@@ -101,6 +102,7 @@ def _user_data(user):
         "learningMode": profile.learning_mode,
         "instrumentName": profile.instrument_name,
         "defaultShruthi": profile.default_shruthi,
+        "defaultInstrument": profile.default_instrument,
         "role": profile.role,
         "accountExpiryDate": (
             profile.account_expiry_date.isoformat() if profile.account_expiry_date else None
@@ -175,6 +177,9 @@ def auth_register(request):
     default_shruthi = data.get("defaultShruthi", "normal-G")
     if not isinstance(default_shruthi, str) or default_shruthi not in SHRUTHI_VALUES:
         return _error("Choose a valid default shruthi.")
+    default_instrument = data.get("defaultInstrument", "veena")
+    if not isinstance(default_instrument, str) or default_instrument not in INSTRUMENT_VALUES:
+        return _error("Choose a valid default instrument.")
 
     user = User(
         username=uuid4().hex,
@@ -205,6 +210,7 @@ def auth_register(request):
                     else ""
                 ),
                 default_shruthi=default_shruthi,
+                default_instrument=default_instrument,
                 learning_mode=learning_mode,
             )
     except IntegrityError:
@@ -338,7 +344,11 @@ def auth_profile(request):
     default_shruthi = data.get("defaultShruthi", profile.default_shruthi)
     if not isinstance(default_shruthi, str) or default_shruthi not in SHRUTHI_VALUES:
         return _error("Choose a valid default shruthi.")
+    default_instrument = data.get("defaultInstrument", profile.default_instrument)
+    if not isinstance(default_instrument, str) or default_instrument not in INSTRUMENT_VALUES:
+        return _error("Choose a valid default instrument.")
     profile.default_shruthi = default_shruthi
+    profile.default_instrument = default_instrument
     profile.learning_mode = learning_mode
     request.user.first_name = str(data.get("firstName", "")).strip()[:150]
     request.user.last_name = str(data.get("surname", "")).strip()[:150]

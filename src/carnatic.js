@@ -117,6 +117,17 @@ export function updateAlignedSectionToken({
   return base.join(" ");
 }
 
+function parseSubnoteToken(rawToken) {
+  const match = rawToken.match(/^(.*?)[xX](\d+(?:\.\d+)?)$/);
+  if (match && match[1].trim()) {
+    const units = Number(match[2]);
+    if (Number.isFinite(units) && units > 0) {
+      return { note: match[1].trim(), units };
+    }
+  }
+  return { note: rawToken, units: 1 };
+}
+
 export function expandSubnotesForNote({
   note,
   subnoteToken = "",
@@ -130,28 +141,41 @@ export function expandSubnotesForNote({
     return [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
   }
 
-  const tokens = trimmed.split(",").map((t) => t.trim()).filter(Boolean);
-  if (!tokens.length || tokens.every((t) => t.startsWith(";"))) {
+  const parsedTokens = trimmed
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map(parseSubnoteToken);
+
+  if (!parsedTokens.length || parsedTokens.every((t) => t.note.startsWith(";"))) {
     return [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
   }
 
-  const slotDuration = duration / tokens.length;
+  const totalUnits = parsedTokens.reduce((sum, t) => sum + t.units, 0);
+  if (!Number.isFinite(totalUnits) || totalUnits <= 0) {
+    return [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
+  }
+
+  const unitDuration = duration / totalUnits;
   const expanded = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i];
-    if (token.startsWith(";")) {
+  let cursorTime = startTime;
+  for (const token of parsedTokens) {
+    const tokenDuration = unitDuration * token.units;
+    if (token.note.startsWith(";")) {
       if (expanded.length > 0) {
-        expanded[expanded.length - 1].duration += slotDuration;
+        expanded[expanded.length - 1].duration += tokenDuration;
       }
+      cursorTime += tokenDuration;
       continue;
     }
     expanded.push({
-      note: token,
-      time: startTime + i * slotDuration,
-      duration: slotDuration,
+      note: token.note,
+      time: cursorTime,
+      duration: tokenDuration,
       swaraIntervals,
       gamakamCurve: expanded.length === 0 ? gamakamCurve : null,
     });
+    cursorTime += tokenDuration;
   }
 
   return expanded.length

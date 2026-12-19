@@ -260,3 +260,52 @@ test("expandSubnotesForNote ignores empty/'-' and splits comma-separated subnote
   assert.ok(Math.abs(expanded[2].time - 1.4) < 1e-9);
   assert.ok(Math.abs(expanded[2].duration - 0.4) < 1e-9);
 });
+
+test("expandSubnotesForNote supports x<ratio> multiplier syntax alongside ';' continuations", () => {
+  const semicolon = expandSubnotesForNote({
+    note: "G",
+    subnoteToken: "R,G,;,;,;,;,;,;",
+    duration: 0.8,
+    startTime: 0,
+  });
+  const ratio = expandSubnotesForNote({
+    note: "G",
+    subnoteToken: "Rx1,Gx7",
+    duration: 0.8,
+    startTime: 0,
+  });
+  assert.equal(semicolon.length, 2);
+  assert.equal(ratio.length, 2);
+  assert.equal(ratio[0].note, "R");
+  assert.equal(ratio[1].note, "G");
+  assert.ok(Math.abs(ratio[0].duration - 0.1) < 1e-9);
+  assert.ok(Math.abs(ratio[1].duration - 0.7) < 1e-9);
+  assert.ok(Math.abs(ratio[0].duration - semicolon[0].duration) < 1e-9);
+  assert.ok(Math.abs(ratio[1].duration - semicolon[1].duration) < 1e-9);
+
+  const threeNotes = expandSubnotesForNote({
+    note: "G",
+    subnoteToken: "R,Gx4,R",
+    duration: 0.6,
+    startTime: 2.0,
+  });
+  assert.equal(threeNotes.length, 3);
+  assert.deepEqual(threeNotes.map((n) => n.note), ["R", "G", "R"]);
+  assert.ok(Math.abs(threeNotes[0].duration - 0.1) < 1e-9);
+  assert.ok(Math.abs(threeNotes[1].duration - 0.4) < 1e-9);
+  assert.ok(Math.abs(threeNotes[2].duration - 0.1) < 1e-9);
+  assert.ok(Math.abs(threeNotes[1].time - 2.1) < 1e-9);
+  assert.ok(Math.abs(threeNotes[2].time - 2.5) < 1e-9);
+
+  const fourNotes = expandSubnotesForNote({
+    note: "R",
+    subnoteToken: "G,Rx2,G,Rx4",
+    duration: 0.8,
+    startTime: 0,
+  });
+  assert.deepEqual(fourNotes.map((n) => n.note), ["G", "R", "G", "R"]);
+  assert.ok(Math.abs(fourNotes[0].duration - 0.1) < 1e-9);
+  assert.ok(Math.abs(fourNotes[1].duration - 0.2) < 1e-9);
+  assert.ok(Math.abs(fourNotes[2].duration - 0.1) < 1e-9);
+  assert.ok(Math.abs(fourNotes[3].duration - 0.4) < 1e-9);
+});

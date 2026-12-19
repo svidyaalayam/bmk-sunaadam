@@ -584,6 +584,7 @@ class UserProfile(models.Model):
     address = models.TextField(blank=True, default="")
     instrument_name = models.CharField(max_length=120, blank=True, default="")
     default_shruthi = models.CharField(max_length=16, default="normal-G")
+    default_instrument = models.CharField(max_length=24, default="veena")
     learning_mode = models.CharField(
         max_length=12,
         choices=LearningMode.choices,

@@ -51,6 +51,7 @@ class UserProfileInline(admin.StackedInline):
         "learning_mode",
         "instrument_name",
         "default_shruthi",
+        "default_instrument",
         "account_expiry_date",
     )
 

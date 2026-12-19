@@ -179,6 +179,10 @@ export default function CarnaticPage() {
     if (user?.defaultShruthi) setShruthi(user.defaultShruthi);
   }, [user?.id, user?.defaultShruthi]);
 
+  useEffect(() => {
+    if (user?.defaultInstrument) setInstrument(user.defaultInstrument);
+  }, [user?.id, user?.defaultInstrument]);
+
   const [playbackState, setPlaybackState] = useState("stopped");
   const [playbackSource, setPlaybackSource] = useState("instrument");
   const [countdown, setCountdown] = useState(null);
@@ -1213,7 +1217,7 @@ export default function CarnaticPage() {
     );
     const expandedSingle = expandSubnotesForNote({
       note: position.note,
-      subnoteToken: table?.subnotes?.[sourceNoteIndex] || "",
+      subnoteToken: gamakamEnabled ? (table?.subnotes?.[sourceNoteIndex] || "") : "",
       duration: position.duration,
       startTime: 0,
       swaraIntervals: resolvedIntervals,
@@ -2251,7 +2255,7 @@ export default function CarnaticPage() {
             );
             const expandedSubnotes = expandSubnotesForNote({
               note: current.note,
-              subnoteToken: current.subnoteToken || "",
+              subnoteToken: gamakamEnabled ? (current.subnoteToken || "") : "",
               duration: noteDur,
               startTime: current.timestamp,
               swaraIntervals: current.swaraIntervals,
@@ -4812,7 +4816,7 @@ function buildScheduledAudioEvents(
             ? []
             : expandSubnotesForNote({
               note,
-              subnoteToken: table.subnotes?.[sourceNoteIndex] || "",
+              subnoteToken: gamakamEnabled ? (table.subnotes?.[sourceNoteIndex] || "") : "",
               duration: noteDuration,
               startTime: noteStartTime,
               swaraIntervals: noteSwaraIntervals,

@@ -29,6 +29,12 @@ export default function App() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (user?.defaultInstrument && INSTRUMENTS.some((item) => item.id === user.defaultInstrument)) {
+      setInstrument(user.defaultInstrument);
+    }
+  }, [user?.id, user?.defaultInstrument]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas.getContext("2d");
     let frameId = 0;
