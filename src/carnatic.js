@@ -185,6 +185,17 @@ export function expandSubnotesForNote({
 
 function parseCarnaticNoteParts(rawNote) {
   const clean = stripGamakamTag(String(rawNote || "").trim());
+  if (/^;[*_]{0,2}$/.test(clean)) {
+    return {
+      base: clean,
+      swara: ";",
+      number: "",
+      leadingMarkers: "",
+      trailingMarkers: "",
+      octave: null,
+      isContinuation: true,
+    };
+  }
   const match = clean.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
   if (!match) return null;
   const [, swara, number = "", leadingMarkers = "", octaveMark = "", trailingMarkers = ""] = match;
@@ -196,6 +207,7 @@ function parseCarnaticNoteParts(rawNote) {
     leadingMarkers,
     trailingMarkers,
     octave,
+    isContinuation: false,
   };
 }
 
@@ -246,12 +258,13 @@ export function applyRagamSubnotePatterns({
       for (let j = 0; j < parsedPattern.length; j += 1) {
         const exNote = parsedExercise[start + j];
         const patNote = parsedPattern[j];
-        if (!exNote || exNote.base !== patNote.base) {
+        if (!exNote || exNote.base !== patNote.base || exNote.isContinuation !== patNote.isContinuation) {
           matched = false;
           break;
         }
+        if (patNote.isContinuation) continue;
         const diff = exNote.octave - patNote.octave;
-        if (j === 0) {
+        if (shift === null) {
           shift = diff;
         } else if (diff !== shift) {
           matched = false;
@@ -259,6 +272,7 @@ export function applyRagamSubnotePatterns({
         }
       }
       if (!matched) continue;
+      const effectiveShift = shift ?? 0;
 
       matchCount += 1;
       for (let j = 0; j < alignedPatternSubnotes.length; j += 1) {
@@ -266,7 +280,7 @@ export function applyRagamSubnotePatterns({
         if (!patSub || patSub === "-") continue;
         result[start + j] = patSub
           .split(",")
-          .map((item) => shiftSubnoteItemOctave(item, shift))
+          .map((item) => shiftSubnoteItemOctave(item, effectiveShift))
           .filter(Boolean)
           .join(",");
       }

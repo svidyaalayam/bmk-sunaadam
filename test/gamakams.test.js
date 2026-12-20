@@ -342,4 +342,14 @@ test("applyRagamSubnotePatterns matches patterns across octaves and shifts subno
     "-",        // R+
     "-",        // S+
   ]);
+
+  const withContinuation = applyRagamSubnotePatterns({
+    notes: "R+ S+ G+ R+ ; S+ D",
+    existingSubnotes: "",
+    patterns: [
+      { notes: "G R ; S", subnotes: "- Gx2,Rx2,G,Rx3 - -" },
+    ],
+  });
+  assert.equal(withContinuation.matchCount, 1);
+  assert.equal(withContinuation.subnotes, "- - - G+x2,R+x2,G+,R+x3 - - -");
 });
