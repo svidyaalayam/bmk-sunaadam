@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import {
+  applyRagamSubnotePatterns,
   buildSectionAlignmentData,
   splitSpaceTokens,
   updateAlignedSectionToken,
@@ -105,6 +106,7 @@ export default function ExerciseEditPage() {
 
   const [savingSection, setSavingSection] = useState(false);
   const [creatingSection, setCreatingSection] = useState(false);
+  const [applyingAllPatterns, setApplyingAllPatterns] = useState(false);
   const [sectionStatus, setSectionStatus] = useState("");
   const [sectionError, setSectionError] = useState("");
   const [editingCell, setEditingCell] = useState(null);
@@ -164,6 +166,12 @@ export default function ExerciseEditPage() {
     () => sections.find((sec) => String(sec.id) === String(selectedSectionId)) || null,
     [sections, selectedSectionId],
   );
+
+  const effectiveSectionRagam = useMemo(() => {
+    const targetRagamId = sectionDraft?.ragamId || currentExercise?.ragamId;
+    if (!targetRagamId) return null;
+    return ragams.find((r) => String(r.id) === String(targetRagamId)) || null;
+  }, [ragams, sectionDraft?.ragamId, currentExercise?.ragamId]);
 
   const sectionAlignment = useMemo(
     () => buildSectionAlignmentData(sectionDraft || {}),
@@ -281,6 +289,92 @@ export default function ExerciseEditPage() {
       setExerciseError(err?.message || "Could not save exercise.");
     } finally {
       setSavingExercise(false);
+    }
+  };
+
+  const handleApplyRagamPatterns = () => {
+    if (!sectionDraft) return;
+    setSectionStatus("");
+    setSectionError("");
+    if (!effectiveSectionRagam) {
+      setSectionError("Select a Ragam on this section or exercise first.");
+      return;
+    }
+    const patterns = effectiveSectionRagam.subnotePatterns || [];
+    if (!patterns.length) {
+      setSectionError(`No subnote patterns defined for ${effectiveSectionRagam.name}.`);
+      return;
+    }
+    const { subnotes, matchCount } = applyRagamSubnotePatterns({
+      notes: sectionDraft.notes,
+      existingSubnotes: sectionDraft.subnotes,
+      patterns,
+    });
+    setSectionDraft((prev) => (prev ? { ...prev, subnotes } : prev));
+    setEditingCell(null);
+    setSectionStatus(
+      matchCount > 0
+        ? `Applied ${matchCount} pattern match${matchCount === 1 ? "" : "es"} from ${effectiveSectionRagam.name}. Click Save Section to persist.`
+        : `No matching patterns found in ${effectiveSectionRagam.name}.`,
+    );
+  };
+
+  const handleApplyRagamPatternsToAllSections = async () => {
+    if (!currentExercise || !sections.length) return;
+    setApplyingAllPatterns(true);
+    setSectionStatus("");
+    setSectionError("");
+    let updatedSectionsCount = 0;
+    let totalMatches = 0;
+    let latestExercise = currentExercise;
+
+    try {
+      for (const sec of sections) {
+        const ragamId = sec.ragamId || currentExercise.ragamId;
+        const secRagam = ragamId
+          ? ragams.find((r) => String(r.id) === String(ragamId))
+          : null;
+        const patterns = secRagam?.subnotePatterns || [];
+        if (!patterns.length) continue;
+
+        const { subnotes, matchCount } = applyRagamSubnotePatterns({
+          notes: sec.notes || "",
+          existingSubnotes: sec.subnotes || "",
+          patterns,
+        });
+        if (matchCount <= 0) continue;
+
+        totalMatches += matchCount;
+        if (subnotes !== (sec.subnotes || "")) {
+          const data = await apiFetch(
+            `/api/admin/exercises/${currentExercise.id}/sections/${sec.id}/`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ subnotes }),
+            },
+          );
+          latestExercise = data.exercise;
+          updatedSectionsCount += 1;
+        }
+      }
+
+      if (latestExercise !== currentExercise) {
+        replaceExerciseInState(latestExercise);
+      }
+      if (totalMatches === 0) {
+        setSectionStatus("No matching Ragam subnote patterns found across sections.");
+      } else if (updatedSectionsCount === 0) {
+        setSectionStatus(`Matched ${totalMatches} pattern occurrence(s); all sections already up to date.`);
+      } else {
+        setSectionStatus(
+          `Applied ${totalMatches} pattern match(es) across ${updatedSectionsCount} section(s) and saved.`,
+        );
+      }
+    } catch (err) {
+      setSectionError(err?.message || "Could not apply Ragam patterns to all sections.");
+    } finally {
+      setApplyingAllPatterns(false);
     }
   };
 
@@ -459,14 +553,27 @@ export default function ExerciseEditPage() {
                 </select>
               </label>
 
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={handleAddSection}
-                disabled={creatingSection}
-              >
-                {creatingSection ? "Adding…" : "+ Add Section"}
-              </button>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={handleApplyRagamPatternsToAllSections}
+                  disabled={applyingAllPatterns || !sections.length}
+                  title="Apply Ragam subnote patterns to all sections in this exercise and save"
+                >
+                  {applyingAllPatterns
+                    ? "Applying to All Sections…"
+                    : "Apply Ragam Patterns to All Sections"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={handleAddSection}
+                  disabled={creatingSection || applyingAllPatterns}
+                >
+                  {creatingSection ? "Adding…" : "+ Add Section"}
+                </button>
+              </div>
             </div>
 
             {sectionDraft ? (
@@ -589,15 +696,40 @@ export default function ExerciseEditPage() {
                     />
                   </label>
 
-                  <label style={fieldLabelStyle}>
-                    <span>Subnotes</span>
+                  <div style={fieldLabelStyle}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span>Subnotes</span>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={handleApplyRagamPatterns}
+                        disabled={!sectionDraft.notes.trim()}
+                        title={
+                          effectiveSectionRagam
+                            ? `Apply subnote patterns from ${effectiveSectionRagam.name}`
+                            : "Select a Ragam to apply subnote patterns"
+                        }
+                      >
+                        Apply Ragam Subnote Patterns
+                        {effectiveSectionRagam ? ` (${effectiveSectionRagam.name})` : ""}
+                      </button>
+                    </div>
                     <textarea
+                      aria-label="Subnotes"
                       rows={2}
                       value={sectionDraft.subnotes}
                       onChange={(e) => setSectionDraft({ ...sectionDraft, subnotes: e.target.value })}
                       style={monoTextareaStyle}
                     />
-                  </label>
+                  </div>
                 </div>
 
                 <div style={{ marginBottom: "1rem" }}>

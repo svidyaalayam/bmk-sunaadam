@@ -4539,6 +4539,8 @@ function Exercise({
       results.push(result);
       noteFeedback.set(result.tableNoteIndex, results);
     }
+    const hasMultiNoTalamSections =
+      Boolean(table.displaySections?.length > 1) && !table.isExcluded;
     return (
       <Fragment key={`${table.sectionIndex}-${table.notesPerBeat}-${index}`}>
         {sectionHeading}
@@ -4547,45 +4549,95 @@ function Exercise({
             {table.textAboveTable}
           </p>
         )}
-        <NoteTable
-          notes={table.displayNotes || table.notes}
-          playbackNotes={table.notes}
-          lyrics={table.displayLyrics || table.lyrics}
-          beats={beats}
-          cyclesPerRow={cyclesPerRow}
-          beatGroups={beatGroups}
-          beatNumbers={beatNumbers}
-          notesPerBeat={table.notesPerBeat}
-          playbackTime={playbackTime}
-          bpm={bpm}
-          controlsDisabled={controlsDisabled}
-          tableStartTime={table.tableStartTime}
-          tableDuration={table.duration}
-          repeatDuration={table.repeatDuration || table.duration}
-          repeatCount={table.repeatCount || 1}
-          repeatToCompleteTalam={table.repeatToCompleteTalam ?? repeatToCompleteTalam}
-          completeTalamWithEmptyNotes={table.completeTalamWithEmptyNotes ?? completeTalamWithEmptyNotes}
-          noTalam={table.noTalam}
-          nonRepeatingNoteIndices={
-            table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices
-          }
-          playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
-          audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
-          playbackPasses={playbackPasses}
-          isExcluded={table.isExcluded}
-          partKey={table.partKey}
-          onToggleExclude={onToggleExclude}
-          onPlayTableOnly={onPlayTableOnly}
-          noteFeedback={noteFeedback}
-          noteSelectionTarget={noteSelectionTarget}
-          onSelectPerformanceNote={onSelectPerformanceNote}
-          rangeStartNoteIndex={rangeStartNoteIndex}
-          rangeEndNoteIndex={rangeEndNoteIndex}
-          tableIndex={index}
-          recordingComments={recordingComments}
-          selectedRecordingCommentId={selectedRecordingCommentId}
-          onSelectRecordingComment={onSelectRecordingComment}
-        />
+        {hasMultiNoTalamSections ? (
+          table.displaySections.map((subSection, subIndex) => (
+            <NoteTable
+              key={`${table.sectionIndex}-${table.notesPerBeat}-${index}-sub-${subIndex}`}
+              notes={subSection.notes}
+              playbackNotes={subSection.notes}
+              fullPlaybackNotes={table.notes}
+              noteOffset={subSection.noteOffset}
+              displayOffset={subSection.displayOffset}
+              lyrics={subSection.lyrics}
+              beats={beats}
+              cyclesPerRow={cyclesPerRow}
+              beatGroups={beatGroups}
+              beatNumbers={beatNumbers}
+              notesPerBeat={table.notesPerBeat}
+              playbackTime={playbackTime}
+              bpm={bpm}
+              controlsDisabled={controlsDisabled}
+              tableStartTime={table.tableStartTime}
+              tableDuration={table.duration}
+              repeatDuration={table.repeatDuration || table.duration}
+              repeatCount={table.repeatCount || 1}
+              repeatToCompleteTalam={table.repeatToCompleteTalam ?? repeatToCompleteTalam}
+              completeTalamWithEmptyNotes={table.completeTalamWithEmptyNotes ?? completeTalamWithEmptyNotes}
+              noTalam={table.noTalam}
+              nonRepeatingNoteIndices={
+                table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices
+              }
+              playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
+              audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
+              playbackPasses={playbackPasses}
+              isExcluded={table.isExcluded}
+              partKey={table.partKey}
+              showHeaderActions={subIndex === 0}
+              subTableTitle={subSection.title}
+              onToggleExclude={onToggleExclude}
+              onPlayTableOnly={onPlayTableOnly}
+              noteFeedback={noteFeedback}
+              noteSelectionTarget={noteSelectionTarget}
+              onSelectPerformanceNote={onSelectPerformanceNote}
+              rangeStartNoteIndex={rangeStartNoteIndex}
+              rangeEndNoteIndex={rangeEndNoteIndex}
+              tableIndex={index}
+              recordingComments={recordingComments}
+              selectedRecordingCommentId={selectedRecordingCommentId}
+              onSelectRecordingComment={onSelectRecordingComment}
+            />
+          ))
+        ) : (
+          <NoteTable
+            notes={table.displayNotes || table.notes}
+            playbackNotes={table.notes}
+            lyrics={table.displayLyrics || table.lyrics}
+            beats={beats}
+            cyclesPerRow={cyclesPerRow}
+            beatGroups={beatGroups}
+            beatNumbers={beatNumbers}
+            notesPerBeat={table.notesPerBeat}
+            playbackTime={playbackTime}
+            bpm={bpm}
+            controlsDisabled={controlsDisabled}
+            tableStartTime={table.tableStartTime}
+            tableDuration={table.duration}
+            repeatDuration={table.repeatDuration || table.duration}
+            repeatCount={table.repeatCount || 1}
+            repeatToCompleteTalam={table.repeatToCompleteTalam ?? repeatToCompleteTalam}
+            completeTalamWithEmptyNotes={table.completeTalamWithEmptyNotes ?? completeTalamWithEmptyNotes}
+            noTalam={table.noTalam}
+            nonRepeatingNoteIndices={
+              table.displayNonRepeatingNoteIndices || table.nonRepeatingNoteIndices
+            }
+            playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
+            audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
+            playbackPasses={playbackPasses}
+            isExcluded={table.isExcluded}
+            partKey={table.partKey}
+            onToggleExclude={onToggleExclude}
+            onPlayTableOnly={onPlayTableOnly}
+            noteFeedback={noteFeedback}
+            noteSelectionTarget={noteSelectionTarget}
+            onSelectPerformanceNote={onSelectPerformanceNote}
+            rangeStartNoteIndex={rangeStartNoteIndex}
+            rangeEndNoteIndex={rangeEndNoteIndex}
+            tableIndex={index}
+            recordingComments={recordingComments}
+            selectedRecordingCommentId={selectedRecordingCommentId}
+            onSelectRecordingComment={onSelectRecordingComment}
+          />
+        )}
         {table.textBelowTable?.trim() && (
           <p className="playback-part-text playback-part-text--below">
             {table.textBelowTable}
@@ -5176,6 +5228,11 @@ function NoteTable({
   selectedRecordingCommentId,
   onSelectRecordingComment,
   playbackPasses = [],
+  fullPlaybackNotes = null,
+  noteOffset = 0,
+  displayOffset = 0,
+  showHeaderActions = true,
+  subTableTitle = "",
 }) {
   const activePlaybackPassIndex = isExcluded
     ? -1
@@ -5186,10 +5243,10 @@ function NoteTable({
   const activePlaybackPass = activePlaybackPassIndex >= 0
     ? playbackPasses[activePlaybackPassIndex]
     : null;
-  const renderedNotes = activePlaybackPass
+  const renderedNotes = activePlaybackPass && !fullPlaybackNotes
     ? activePlaybackPass.displayNotes || activePlaybackPass.notes
     : notes;
-  const activePlaybackNotes = activePlaybackPass?.notes || playbackNotes;
+  const activePlaybackNotes = activePlaybackPass?.notes || fullPlaybackNotes || playbackNotes;
   const activeLyrics = activePlaybackPass
     ? activePlaybackPass.displayLyrics || activePlaybackPass.lyrics
     : lyrics;
@@ -5238,7 +5295,7 @@ function NoteTable({
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
     );
-  let soundingNoteIndex = 0;
+  let soundingNoteIndex = noteOffset;
   const noteFeedbackByPosition = rows.map((row) => row.map((cell) => cell.map((note) => {
     if (note.startsWith(";")) return null;
     const feedback = noteFeedback?.get(soundingNoteIndex) || null;
@@ -5322,7 +5379,11 @@ function NoteTable({
           ? activeAudioToDisplayNoteIndices[playbackPosition.noteIndex]
             ?? playbackPosition.noteIndex
           : renderedNotes.length + playbackPosition.noteIndex - activePlaybackNotes.length;
-  const currentPosition = getTableNotePositionAtIndex(rows, currentDisplayNoteIndex);
+  const localDisplayNoteIndex = currentDisplayNoteIndex - displayOffset;
+  const currentPosition =
+    localDisplayNoteIndex >= 0 && localDisplayNoteIndex < renderedNotes.length
+      ? getTableNotePositionAtIndex(rows, localDisplayNoteIndex)
+      : null;
   const currentRowIndex = currentPosition?.rowIndex ?? -1;
   const currentBeatIndex = currentPosition?.beatIndex ?? -1;
   const currentNoteIndexInCell = currentPosition?.noteIndexInCell ?? -1;
@@ -5378,6 +5439,11 @@ function NoteTable({
   return (
     <section className={`note-table-section ${noTalam ? "no-talam-table" : ""} ${tableIsActive ? "table-playing" : ""} ${isExcluded ? "table-section-excluded" : ""} notes-per-beat-${String(notesPerBeat).replace(".", "-")} notes-per-beat-${Math.min(4, Math.ceil(notesPerBeat))} talam-beats-${beats} ${isWideTalam ? "wide-talam" : ""} ${isVeryWideTalam ? "very-wide-talam" : ""}`}>
       <div className="table-title">
+        {subTableTitle && (
+          <div className="table-title-meta">
+            <span className="repeat-status">{subTableTitle}</span>
+          </div>
+        )}
         {!noTalam && repeatCount > 1 && (
           <div className="table-title-meta">
             <span className="repeat-status">
@@ -5404,26 +5470,28 @@ function NoteTable({
             ))}
           </div>
         )}
-        <div className="table-header-actions">
-          <button
-            type="button"
-            className="play-table-button"
-            disabled={controlsDisabled || !partKey}
-            title="Show only this table and play its notes"
-            onClick={() => onPlayTableOnly && onPlayTableOnly(partKey)}
-          >
-            Play this table
-          </button>
-          <label className="exclude-table-toggle" title="Exclude this table from playing">
-            <input
-              type="checkbox"
-              checked={Boolean(isExcluded)}
-              disabled={controlsDisabled}
-              onChange={() => onToggleExclude && onToggleExclude(partKey)}
-            />
-            <span>Exclude</span>
-          </label>
-        </div>
+        {showHeaderActions && (
+          <div className="table-header-actions">
+            <button
+              type="button"
+              className="play-table-button"
+              disabled={controlsDisabled || !partKey}
+              title="Show only this table and play its notes"
+              onClick={() => onPlayTableOnly && onPlayTableOnly(partKey)}
+            >
+              Play this table
+            </button>
+            <label className="exclude-table-toggle" title="Exclude this table from playing">
+              <input
+                type="checkbox"
+                checked={Boolean(isExcluded)}
+                disabled={controlsDisabled}
+                onChange={() => onToggleExclude && onToggleExclude(partKey)}
+              />
+              <span>Exclude</span>
+            </label>
+          </div>
+        )}
       </div>
       {isExcluded ? (
         <div className="table-excluded-banner">

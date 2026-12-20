@@ -27,6 +27,7 @@ from .models import (
     Melakarta,
     MusicClass,
     Ragam,
+    RagamSubnotePattern,
     Session,
     Talam,
     TeacherRecordingComment,
@@ -299,12 +300,20 @@ class MelakartaAdmin(admin.ModelAdmin):
         return " ".join(f"{key}:{value}" for key, value in obj.swara_intervals.items())
 
 
+class RagamSubnotePatternInline(admin.TabularInline):
+    model = RagamSubnotePattern
+    extra = 1
+    ordering = ("position", "id")
+    fields = ("notes", "subnotes", "position")
+
+
 @admin.register(Ragam)
 class RagamAdmin(admin.ModelAdmin):
     list_display = ("name", "melakarta", "arohanam", "avarohanam")
     list_filter = ("melakarta",)
     search_fields = ("name", "description", "melakarta__name")
     autocomplete_fields = ("melakarta",)
+    inlines = (RagamSubnotePatternInline,)
     ordering = ("melakarta__number", "name")
 
 

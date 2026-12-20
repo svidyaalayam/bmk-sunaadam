@@ -513,3 +513,38 @@ test("start-notes gap markers are omitted from internal Talam repetitions", () =
   assert.deepEqual(rows.flat(2), [";", "S", "R", "S", "R"]);
   assert.equal(getSourceNoteIndex(3, notes, [0], true), 1);
 });
+
+test("multi-section noTalam playback part keeps combined playback and provides separate displaySections", () => {
+  const arohanam = {
+    id: 1,
+    title: "Arohanam",
+    noTalam: true,
+    notes: parseCarnaticNotes("S R G P D S+"),
+    lyrics: [],
+  };
+  const avarohanam = {
+    id: 2,
+    title: "Avarohanam",
+    noTalam: true,
+    notes: parseCarnaticNotes("S+ D P G R S"),
+    lyrics: [],
+  };
+  const schedule = buildTableSchedule(
+    [arohanam, avarohanam],
+    8,
+    [true, false, false, false],
+    60,
+    [{ id: "part-step-1", name: "Arohanam, Avarohanam", sectionIds: [1, 2], notesPerBeat: 1, repeatCount: 1 }],
+  );
+
+  assert.equal(schedule.length, 1);
+  assert.equal(schedule[0].noTalam, true);
+  assert.equal(schedule[0].notes.length, 12);
+  assert.equal(schedule[0].displaySections?.length, 2);
+  assert.equal(schedule[0].displaySections[0].title, "Arohanam");
+  assert.equal(schedule[0].displaySections[0].noteOffset, 0);
+  assert.deepEqual(schedule[0].displaySections[0].notes, arohanam.notes);
+  assert.equal(schedule[0].displaySections[1].title, "Avarohanam");
+  assert.equal(schedule[0].displaySections[1].noteOffset, 6);
+  assert.deepEqual(schedule[0].displaySections[1].notes, avarohanam.notes);
+});

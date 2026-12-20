@@ -279,7 +279,10 @@ def curriculum(request):
             "sessions": [session.as_dict() for session in Session.objects.all()],
             "talams": [talam.as_dict() for talam in Talam.objects.all()],
             "melakartas": [melakarta.as_dict() for melakarta in Melakarta.objects.all()],
-            "ragams": [ragam.as_dict() for ragam in Ragam.objects.select_related("melakarta")],
+            "ragams": [
+                ragam.as_dict()
+                for ragam in Ragam.objects.select_related("melakarta").prefetch_related("subnote_patterns")
+            ],
             "exercises": exercises_payload,
         }
     )

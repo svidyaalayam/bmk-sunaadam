@@ -11,6 +11,7 @@ import {
   buildSectionAlignmentData,
   updateAlignedSectionToken,
   expandSubnotesForNote,
+  applyRagamSubnotePatterns,
 } from "../src/carnatic.js";
 import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
 import { buildExpectedNoteTimeline } from "../src/frequencyAnalysis.js";
@@ -308,4 +309,37 @@ test("expandSubnotesForNote supports x<ratio> multiplier syntax alongside ';' co
   assert.ok(Math.abs(fourNotes[1].duration - 0.2) < 1e-9);
   assert.ok(Math.abs(fourNotes[2].duration - 0.1) < 1e-9);
   assert.ok(Math.abs(fourNotes[3].duration - 0.4) < 1e-9);
+});
+
+test("applyRagamSubnotePatterns matches patterns across octaves and shifts subnote octaves", () => {
+  const { subnotes, matchCount } = applyRagamSubnotePatterns({
+    notes: "D- S R G P S R G R G P G P D S+ R+ G+ R+ S+",
+    existingSubnotes: "",
+    patterns: [
+      { notes: "S R G", subnotes: "- Sx2,G,R -" },
+    ],
+  });
+
+  assert.equal(matchCount, 3);
+  assert.deepEqual(subnotes.split(" "), [
+    "-",        // D-
+    "-",        // S
+    "Sx2,G,R",  // R
+    "-",        // G
+    "-",        // P
+    "-",        // S
+    "Sx2,G,R",  // R
+    "-",        // G
+    "-",        // R
+    "-",        // G
+    "-",        // P
+    "-",        // G
+    "-",        // P
+    "-",        // D
+    "-",        // S+
+    "S+x2,G+,R+", // R+
+    "-",        // G+
+    "-",        // R+
+    "-",        // S+
+  ]);
 });

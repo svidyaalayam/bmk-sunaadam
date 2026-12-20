@@ -183,6 +183,105 @@ export function expandSubnotesForNote({
     : [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
 }
 
+function parseCarnaticNoteParts(rawNote) {
+  const clean = stripGamakamTag(String(rawNote || "").trim());
+  const match = clean.match(/^([SRGMPDN])([123])?([*_]*)([+-])?([*_]*)$/);
+  if (!match) return null;
+  const [, swara, number = "", leadingMarkers = "", octaveMark = "", trailingMarkers = ""] = match;
+  const octave = octaveMark === "+" ? 1 : octaveMark === "-" ? -1 : 0;
+  return {
+    base: `${swara}${number}`,
+    swara,
+    number,
+    leadingMarkers,
+    trailingMarkers,
+    octave,
+  };
+}
+
+function shiftSubnoteItemOctave(rawItem, octaveShift) {
+  const trimmed = String(rawItem || "").trim();
+  if (!trimmed || trimmed.startsWith(";") || octaveShift === 0) return trimmed;
+  const match = trimmed.match(/^(.*?)([xX]\d+(?:\.\d+)?)$/);
+  const notePart = match && match[1].trim() ? match[1].trim() : trimmed;
+  const weightSuffix = match && match[1].trim() ? match[2] : "";
+  const parsed = parseCarnaticNoteParts(notePart);
+  if (!parsed) return trimmed;
+  const nextOctave = Math.max(-1, Math.min(1, parsed.octave + octaveShift));
+  const nextMark = nextOctave === 1 ? "+" : nextOctave === -1 ? "-" : "";
+  return `${parsed.swara}${parsed.number}${parsed.leadingMarkers}${nextMark}${parsed.trailingMarkers}${weightSuffix}`;
+}
+
+export function applyRagamSubnotePatterns({
+  notes = "",
+  existingSubnotes = "",
+  patterns = [],
+} = {}) {
+  const exerciseNotes = splitSpaceTokens(notes);
+  if (!exerciseNotes.length || !Array.isArray(patterns) || !patterns.length) {
+    return { subnotes: existingSubnotes, matchCount: 0 };
+  }
+
+  const parsedExercise = exerciseNotes.map(parseCarnaticNoteParts);
+  const alignedExisting = alignTokensToNotesLength(exerciseNotes.length, existingSubnotes);
+  const result = alignedExisting.length
+    ? [...alignedExisting]
+    : Array.from({ length: exerciseNotes.length }, () => "-");
+
+  let matchCount = 0;
+  for (const pattern of patterns) {
+    const patternNotes = splitSpaceTokens(pattern?.notes || "");
+    if (patternNotes.length < 2) continue;
+    const parsedPattern = patternNotes.map(parseCarnaticNoteParts);
+    if (parsedPattern.some((item) => !item)) continue;
+    const alignedPatternSubnotes = alignTokensToNotesLength(
+      patternNotes.length,
+      pattern?.subnotes || "",
+    );
+    if (!alignedPatternSubnotes.length) continue;
+
+    for (let start = 0; start <= parsedExercise.length - parsedPattern.length; start += 1) {
+      let shift = null;
+      let matched = true;
+      for (let j = 0; j < parsedPattern.length; j += 1) {
+        const exNote = parsedExercise[start + j];
+        const patNote = parsedPattern[j];
+        if (!exNote || exNote.base !== patNote.base) {
+          matched = false;
+          break;
+        }
+        const diff = exNote.octave - patNote.octave;
+        if (j === 0) {
+          shift = diff;
+        } else if (diff !== shift) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) continue;
+
+      matchCount += 1;
+      for (let j = 0; j < alignedPatternSubnotes.length; j += 1) {
+        const patSub = alignedPatternSubnotes[j];
+        if (!patSub || patSub === "-") continue;
+        result[start + j] = patSub
+          .split(",")
+          .map((item) => shiftSubnoteItemOctave(item, shift))
+          .filter(Boolean)
+          .join(",");
+      }
+    }
+  }
+
+  if (matchCount === 0 && !alignedExisting.length) {
+    return { subnotes: "", matchCount: 0 };
+  }
+  return {
+    subnotes: result.some((item) => item !== "-") ? result.join(" ") : "",
+    matchCount,
+  };
+}
+
 export function buildSectionRows(notes) {
   return notes.length ? [notes.map((note) => [note])] : [];
 }
@@ -474,6 +573,7 @@ function buildSectionSequenceContent(
   const nonRepeatingNoteIndices = [];
   const displayNonRepeatingNoteIndices = [];
   const audioToDisplayNoteIndices = [];
+  const sectionSlices = [];
   let phaseUnits = Number.isFinite(talamUnits)
     ? Math.round(initialPhase * talamUnits)
     : initialPhase;
@@ -508,19 +608,31 @@ function buildSectionSequenceContent(
     }
     insertedGapCount += gapUnits / 4;
     phaseUnits = normalizeTalamPhase(phaseUnits + gapUnits, talamUnits);
+    const sliceStartIndex = notes.length;
+    const sliceDisplayStartIndex = displayNotes.length;
     notes.push(...section.notes);
     displayNotes.push(...section.notes);
     for (let noteIndex = 0; noteIndex < section.notes.length; noteIndex += 1) {
       audioToDisplayNoteIndices.push(displayNotes.length - section.notes.length + noteIndex);
     }
     noteSwaraIntervals.push(...section.notes.map(() => section.swaraIntervals || null));
+    let sliceLyrics = [];
     if (includeLyrics) {
       const sectionLyrics = section.lyrics?.length
         ? alignLyricsToNotes(section.notes, section.lyrics)
         : section.notes.map((note) => formatCarnaticNote(note));
       lyrics.push(...sectionLyrics);
       displayLyrics.push(...sectionLyrics);
+      sliceLyrics = sectionLyrics;
     }
+    sectionSlices.push({
+      id: section.id,
+      title: section.title || "",
+      noteOffset: sliceStartIndex,
+      displayOffset: sliceDisplayStartIndex,
+      notes: [...section.notes],
+      lyrics: sliceLyrics,
+    });
     if (includeGamakams) {
       const sectionGamakams = section.gamakams?.length
         ? alignGamakamsToNotes(section.notes, section.gamakams)
@@ -551,6 +663,7 @@ function buildSectionSequenceContent(
     nonRepeatingNoteIndices,
     displayNonRepeatingNoteIndices,
     audioToDisplayNoteIndices,
+    sectionSlices,
     insertedGapCount,
     phase: Number.isFinite(talamUnits) && talamUnits > 0
       ? phaseUnits / talamUnits
@@ -734,6 +847,9 @@ export function buildTableSchedule(
             notesPerBeat,
             repeatCount: expandRepeats ? 1 : repeatCount,
             noTalam,
+            displaySections: noTalam && selectedSections.length > 1
+              ? content.sectionSlices
+              : null,
           });
         }
 
@@ -877,6 +993,7 @@ export function buildTableSchedule(
       repeatToCompleteTalam: noTalam ? false : repeatToCompleteTalam,
       completeTalamWithEmptyNotes: noTalam ? false : completeTalamWithEmptyNotes,
       talamStartTime,
+      displaySections: entry.displaySections || null,
     };
     if (!isExcluded) {
       const scheduledDuration = duration

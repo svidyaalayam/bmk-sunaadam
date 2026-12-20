@@ -179,6 +179,42 @@ class Ragam(models.Model):
             "avarohanam": self.avarohanam,
             "description": self.description,
             "swaraIntervals": self.melakarta.swara_intervals,
+            "subnotePatterns": [pattern.as_dict() for pattern in self.subnote_patterns.all()],
+        }
+
+
+class RagamSubnotePattern(models.Model):
+    ragam = models.ForeignKey(
+        Ragam,
+        related_name="subnote_patterns",
+        on_delete=models.CASCADE,
+    )
+    notes = models.TextField(
+        help_text="Space-separated pattern notes (2 or more notes), e.g. 'S R G'.",
+    )
+    subnotes = models.TextField(
+        help_text="Space-separated subnotes aligned to the pattern notes, e.g. '- Sx2,G,R -'.",
+    )
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.ragam.name}: {self.notes}"
+
+    def clean(self):
+        super().clean()
+        note_tokens = str(self.notes or "").trim().split() if hasattr(str, "trim") else str(self.notes or "").split()
+        if len(note_tokens) < 2:
+            raise ValidationError({"notes": "Enter at least 2 space-separated notes for a pattern."})
+
+    def as_dict(self):
+        return {
+            "id": self.id,
+            "notes": self.notes,
+            "subnotes": self.subnotes,
+            "position": self.position,
         }
 
 
