@@ -41,6 +41,7 @@ export default function AccountMenu() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [terms, setTerms] = useState([]);
+  const [termsRequired, setTermsRequired] = useState(false);
 
   useEffect(() => {
     if (!verifiedParam) return;
@@ -54,12 +55,26 @@ export default function AccountMenu() {
     window.history.replaceState({}, "", window.location.pathname);
   }, [verifiedParam]);
 
+  const loadTerms = async () => {
+    try {
+      const data = await apiFetch("/api/auth/terms/");
+      const nextTerms = data.terms || [];
+      setTerms(nextTerms);
+      if (nextTerms.length > 0) setTermsRequired(true);
+    } catch {
+      // Keep existing terms state if a background fetch fails.
+    }
+  };
+
   useEffect(() => {
     if (!dialogOpen || view !== "login") return;
     let active = true;
     apiFetch("/api/auth/terms/")
       .then((data) => {
-        if (active) setTerms(data.terms || []);
+        if (!active) return;
+        const nextTerms = data.terms || [];
+        setTerms(nextTerms);
+        setTermsRequired(nextTerms.length > 0);
       })
       .catch(() => {
         if (active) setTerms([]);
@@ -132,7 +147,7 @@ export default function AccountMenu() {
     setMessage("");
     try {
       if (view === "login") {
-        if (terms.length > 0 && !form.acceptedTerms) {
+        if ((terms.length > 0 || termsRequired) && !form.acceptedTerms) {
           throw new Error("You must accept the terms and conditions to sign in.");
         }
         await login({
@@ -182,7 +197,14 @@ export default function AccountMenu() {
         setMessage(result.message);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The request could not be completed.");
+      const messageText = caught instanceof Error ? caught.message : "The request could not be completed.";
+      if (/terms and conditions/i.test(messageText)) {
+        setTermsRequired(true);
+        if (terms.length === 0) {
+          loadTerms();
+        }
+      }
+      setError(messageText);
     } finally {
       setBusy(false);
     }
@@ -237,17 +259,19 @@ export default function AccountMenu() {
                 <>
                   <label>Email<input type="email" name="email" value={form.email} onChange={updateField} autoComplete="email" required /></label>
                   <label>Password<input type="password" name="password" value={form.password} onChange={updateField} autoComplete="current-password" required /></label>
-                  {terms.length > 0 && (
+                  {(terms.length > 0 || termsRequired) && (
                     <div className="terms-box">
                       <p className="terms-box-title">Terms and Conditions</p>
-                      <ol className="terms-list">
-                        {terms.map((item) => (
-                          <li key={item.id}>
-                            <strong>{item.title}</strong>
-                            {item.content && <p>{item.content}</p>}
-                          </li>
-                        ))}
-                      </ol>
+                      {terms.length > 0 && (
+                        <ol className="terms-list">
+                          {terms.map((item) => (
+                            <li key={item.id}>
+                              <strong>{item.title}</strong>
+                              {item.content && <p>{item.content}</p>}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
                       <label className="terms-accept-checkbox">
                         <input
                           type="checkbox"
@@ -259,7 +283,7 @@ export default function AccountMenu() {
                       </label>
                     </div>
                   )}
-                  <button type="submit" disabled={busy || (terms.length > 0 && !form.acceptedTerms)}>{busy ? "Signing in…" : "Sign in"}</button>
+                  <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
                   <div className="account-form-links">
                     <button type="button" className="account-link" onClick={() => openView("forgot")}>Forgot password?</button>
                     <button type="button" className="account-link" onClick={() => openView("register")}>Create an account</button>
