@@ -1257,7 +1257,10 @@ class StudentExerciseAccessAndProgressTests(TestCase):
         # 2. Student requests access
         req_resp = self.client.post(
             "/api/student-exercises/request/",
-            data=json.dumps({"exerciseId": self.exercise.id}),
+            data=json.dumps({
+                "exerciseId": self.exercise.id,
+                "previousLessonNote": "Sarali Varisai 1-4",
+            }),
             content_type="application/json",
         )
         self.assertEqual(req_resp.status_code, 201)

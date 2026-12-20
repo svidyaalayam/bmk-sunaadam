@@ -244,6 +244,8 @@ export default function CarnaticPage() {
   const [studentExercisesData, setStudentExercisesData] = useState({ accesses: [], students: [] });
   const [exerciseAccessBusy, setExerciseAccessBusy] = useState(false);
   const [exerciseAccessMessage, setExerciseAccessMessage] = useState("");
+  const [exerciseAccessConfirmed, setExerciseAccessConfirmed] = useState(false);
+  const [previousLessonNote, setPreviousLessonNote] = useState("");
   const cleanPlaybackRef = useRef({ active: false, exerciseId: null, partKeys: [] });
   const pendingPartKeyRef = useRef("");
   const [classForm, setClassForm] = useState({ name: "", teacherId: "", studentIds: [] });
@@ -552,6 +554,12 @@ export default function CarnaticPage() {
     setBpm(nextBpm);
     setBpmInput(String(nextBpm));
   }, [currentExercise?.id, currentExercise?.defaultBpm]);
+
+  useEffect(() => {
+    setExerciseAccessConfirmed(false);
+    setExerciseAccessMessage("");
+    setPreviousLessonNote("");
+  }, [currentExercise?.id]);
 
   async function refreshStudentExercises(signal) {
     if (!user) {
@@ -1261,7 +1269,7 @@ export default function CarnaticPage() {
 
   async function playPlayback() {
     if (!user || !currentExercise || totalDuration <= 0) return;
-    if (user?.role === "student" && !currentExercise.hasAccess) return;
+    if (user?.role === "student" && !currentExercise.hasAccess && !currentExercise.hasPartialAccess) return;
     await audioRef.current?.resume?.();
     if (playbackState === "paused") {
       setPlaybackState("playing");
@@ -3920,7 +3928,7 @@ export default function CarnaticPage() {
       </section>
 
       <div ref={exerciseCardRef} className="exercise-record-area">
-        {!(user?.role === "student" && currentExercise && !currentExercise.hasAccess) && (
+        {!(user?.role === "student" && currentExercise && !currentExercise.hasAccess && !currentExercise.hasPartialAccess) && (
         <div
           className={`transport-controls${isPlaying && !controlsVisible ? " transport-controls--auto-hidden" : ""}`}
           role="group"
@@ -4154,10 +4162,82 @@ export default function CarnaticPage() {
         )}
 
         {currentExercise ? (
-          user?.role === "student" && !currentExercise.hasAccess ? (
-            <section className="student-access-gate" role="region" aria-label="Exercise access required">
-              <h2>{currentExercise.title}</h2>
-              <p>You don't have access to this exercise. Request for access.</p>
+          <>
+            {user?.role === "student" && !currentExercise.hasAccess && (
+              <section
+                className="student-access-gate"
+                role="region"
+                aria-label={currentExercise.hasPartialAccess ? "Partial exercise access" : "Exercise access required"}
+                style={currentExercise.hasPartialAccess ? { marginBottom: "1rem" } : undefined}
+              >
+                <h2>{currentExercise.title}</h2>
+                <p>
+                  {currentExercise.hasPartialAccess
+                    ? "You have preview access to the public playback part(s) of this exercise. Request full access to view all parts."
+                    : "You don't have access to this exercise. Request for access."}
+                </p>
+                <p style={{ fontSize: "0.92rem", color: "#334155", marginTop: "0.45rem" }}>
+                  In accordance with our terms and conditions, please ensure you have learned,
+                  practiced, and completed your previous lessons to your teacher&apos;s satisfaction
+                  before requesting or refreshing access to a new exercise.
+                </p>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "flex-start",
+                    gap: "0.5rem",
+                    marginTop: "0.5rem",
+                    fontSize: "0.92rem",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={exerciseAccessConfirmed}
+                    disabled={exerciseAccessBusy}
+                    onChange={(event) => {
+                      setExerciseAccessConfirmed(event.target.checked);
+                      if (event.target.checked) setExerciseAccessMessage("");
+                    }}
+                    style={{ marginTop: "0.2rem" }}
+                  />
+                  <span>
+                    I confirm that I have practiced my previous lessons well and submitted all
+                    required homework.
+                  </span>
+                </label>
+                {currentExercise.accessStatus !== "pending" && (
+                  <label
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.35rem",
+                      marginTop: "0.75rem",
+                      fontSize: "0.92rem",
+                      textAlign: "left",
+                      maxWidth: "34rem",
+                    }}
+                  >
+                    <span>Please enter the lesson you have practiced previously:</span>
+                    <textarea
+                      rows={2}
+                      value={previousLessonNote}
+                      disabled={exerciseAccessBusy}
+                      placeholder="e.g., Sarali Varisai 1–4"
+                      onChange={(event) => {
+                        setPreviousLessonNote(event.target.value);
+                        if (event.target.value.trim()) setExerciseAccessMessage("");
+                      }}
+                      style={{
+                        padding: "0.45rem 0.6rem",
+                        borderRadius: "6px",
+                        border: "1px solid rgba(148, 163, 184, 0.7)",
+                        font: "inherit",
+                      }}
+                    />
+                  </label>
+                )}
               {exerciseAccessMessage && (
                 <p className="class-action-message" role="status">{exerciseAccessMessage}</p>
               )}
@@ -4172,9 +4252,19 @@ export default function CarnaticPage() {
                       className="secondary"
                       disabled={exerciseAccessBusy}
                       onClick={async () => {
+                        if (!exerciseAccessConfirmed) {
+                          setExerciseAccessMessage(
+                            "Please confirm that you have practiced your previous lessons well and submitted all required homework before refreshing your request.",
+                          );
+                          return;
+                        }
                         setExerciseAccessBusy(true);
+                        setExerciseAccessMessage("");
                         try {
                           await reloadCurriculum({ preserveSelection: true });
+                          setExerciseAccessMessage(
+                            "Access status refreshed. Thank you for confirming your homework and practice.",
+                          );
                         } finally {
                           setExerciseAccessBusy(false);
                         }
@@ -4188,13 +4278,29 @@ export default function CarnaticPage() {
                     type="button"
                     disabled={exerciseAccessBusy}
                     onClick={async () => {
+                      if (!exerciseAccessConfirmed) {
+                        setExerciseAccessMessage(
+                          "Please confirm that you have practiced your previous lessons well and submitted all required homework before sending your request.",
+                        );
+                        return;
+                      }
+                      const trimmedLessonNote = previousLessonNote.trim();
+                      if (!trimmedLessonNote) {
+                        setExerciseAccessMessage(
+                          "Please enter the lesson you have practiced previously before sending your request.",
+                        );
+                        return;
+                      }
                       setExerciseAccessBusy(true);
                       setExerciseAccessMessage("");
                       try {
                         await apiFetch("/api/student-exercises/request/", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ exerciseId: Number(currentExercise.id) }),
+                          body: JSON.stringify({
+                            exerciseId: Number(currentExercise.id),
+                            previousLessonNote: trimmedLessonNote,
+                          }),
                         });
                         setExercises((prev) =>
                           prev.map((ex) =>
@@ -4203,7 +4309,9 @@ export default function CarnaticPage() {
                               : ex,
                           ),
                         );
-                        setExerciseAccessMessage("Access request sent to your teacher and admin.");
+                        setExerciseAccessMessage(
+                          "Access request sent to your teacher and admin. Thank you for confirming your practice and homework.",
+                        );
                       } catch (err) {
                         setExerciseAccessMessage(
                           err instanceof Error ? err.message : "Could not send access request.",
@@ -4218,8 +4326,9 @@ export default function CarnaticPage() {
                 )}
               </div>
             </section>
-          ) : (
-            <Exercise
+            )}
+            {(user?.role !== "student" || currentExercise.hasAccess || currentExercise.hasPartialAccess) && (
+              <Exercise
               exercise={activeExercise}
               sections={activeExerciseSections}
               tableSchedule={displaySchedule}
@@ -4238,7 +4347,8 @@ export default function CarnaticPage() {
               onToggleNotesPerBeat={toggleNotesPerBeatFilter}
               selectedNotesPerBeat={selectedNotesPerBeat}
             />
-          )
+            )}
+          </>
         ) : (
           <p className="status">No exercises are assigned to this session yet.</p>
         )}

@@ -444,6 +444,7 @@ export function StudentExerciseProgress({
                   <th scope="col">Student</th>
                   <th scope="col">Session</th>
                   <th scope="col">Exercise</th>
+                  <th scope="col">Previous lesson practiced</th>
                   <th scope="col">Requested</th>
                   <th scope="col">Action</th>
                 </tr>
@@ -454,6 +455,7 @@ export function StudentExerciseProgress({
                     <td>{req.student.name} ({req.student.email})</td>
                     <td>{req.sessionName}</td>
                     <td>{req.exerciseTitle}</td>
+                    <td>{req.previousLessonNote || "—"}</td>
                     <td>{new Date(req.requestedAt).toLocaleString()}</td>
                     <td className="dashboard-recording-actions">
                       <button

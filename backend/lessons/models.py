@@ -298,8 +298,11 @@ class Exercise(models.Model):
                         "position": part.step_number,
                         "textAboveTable": part.text_above_table,
                         "textBelowTable": part.text_below_table,
+                        "allowForAllUsers": part.allow_for_all_users,
                     },
                 )
+                if part.allow_for_all_users:
+                    step["allowForAllUsers"] = True
                 step["sectionIds"].extend(part.section_order or [part.section_id])
                 for key, value in (
                     ("textAboveTable", part.text_above_table),
@@ -488,6 +491,10 @@ class ExercisePlaybackPart(models.Model):
         blank=True,
         default="",
         help_text="Displayed immediately below this playback part's table.",
+    )
+    allow_for_all_users = models.BooleanField(
+        default=False,
+        help_text="Allow all users to view and play this playback part without separate exercise access.",
     )
 
     class Meta:
@@ -769,6 +776,7 @@ class StudentExerciseAccess(models.Model):
         default=Status.PENDING,
     )
     requested_at = models.DateTimeField(auto_now_add=True)
+    previous_lesson_note = models.TextField(blank=True, default="")
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         related_name="reviewed_exercise_accesses",

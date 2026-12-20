@@ -216,6 +216,35 @@ def redacted_exercise_dict(exercise, access_status="none"):
             )
         ) if exercise.session else False,
         "hasAccess": False,
+        "hasPartialAccess": False,
+        "accessStatus": access_status,
+    }
+
+
+def partial_exercise_dict(exercise, access_status="none"):
+    full = exercise.as_dict()
+    allowed_steps = [
+        step for step in full.get("playbackSequence", [])
+        if step.get("allowForAllUsers")
+    ]
+    allowed_section_ids = {
+        sec_id
+        for step in allowed_steps
+        for sec_id in (step.get("sectionIds") or ([step.get("sectionId")] if step.get("sectionId") else []))
+    }
+    return {
+        **full,
+        "notes": "",
+        "lyrics": "",
+        "gamakam": "",
+        "subnotes": "",
+        "sections": [
+            sec for sec in full.get("sections", [])
+            if sec.get("id") in allowed_section_ids
+        ],
+        "playbackSequence": allowed_steps,
+        "hasAccess": False,
+        "hasPartialAccess": True,
         "accessStatus": access_status,
     }
 
@@ -261,16 +290,28 @@ def curriculum(request):
             exercises_payload.append(redacted_exercise_dict(exercise, "none"))
         elif is_student:
             status = access_by_exercise_id.get(exercise.id, "none")
+            has_playback_parts = bool(list(exercise.playback_parts.all()))
+            has_sections = bool(list(exercise.sections.all()))
             if status == StudentExerciseAccess.Status.APPROVED:
                 data = exercise.as_dict()
                 data["hasAccess"] = True
+                data["hasPartialAccess"] = False
                 data["accessStatus"] = status
                 exercises_payload.append(data)
+            elif not has_playback_parts and not has_sections:
+                data = exercise.as_dict()
+                data["hasAccess"] = True
+                data["hasPartialAccess"] = False
+                data["accessStatus"] = StudentExerciseAccess.Status.APPROVED
+                exercises_payload.append(data)
+            elif any(part.allow_for_all_users for part in exercise.playback_parts.all()):
+                exercises_payload.append(partial_exercise_dict(exercise, status))
             else:
                 exercises_payload.append(redacted_exercise_dict(exercise, status))
         else:
             data = exercise.as_dict()
             data["hasAccess"] = True
+            data["hasPartialAccess"] = False
             data["accessStatus"] = StudentExerciseAccess.Status.APPROVED
             exercises_payload.append(data)
 
@@ -1126,6 +1167,7 @@ def student_exercise_summary(access):
         "sessionId": access.exercise.session_id,
         "sessionName": access.exercise.session.name if access.exercise.session else "",
         "status": access.status,
+        "previousLessonNote": access.previous_lesson_note,
         "requestedAt": access.requested_at.isoformat(),
         "reviewedAt": access.reviewed_at.isoformat() if access.reviewed_at else None,
         "playAllSectionsWithTalam": access.play_all_sections_with_talam,
@@ -1217,16 +1259,30 @@ def request_exercise_access(request):
     except (json.JSONDecodeError, TypeError, ValueError, Exercise.DoesNotExist):
         return JsonResponse({"error": "Choose a valid exercise."}, status=400)
 
+    previous_lesson_note = str(payload.get("previousLessonNote", "")).strip()
+    if not previous_lesson_note:
+        return JsonResponse(
+            {"error": "Please enter the lesson you have practiced previously."},
+            status=400,
+        )
+
     access, created = StudentExerciseAccess.objects.get_or_create(
         student=request.user,
         exercise=exercise,
-        defaults={"status": StudentExerciseAccess.Status.PENDING},
+        defaults={
+            "status": StudentExerciseAccess.Status.PENDING,
+            "previous_lesson_note": previous_lesson_note,
+        },
     )
-    if not created and access.status == StudentExerciseAccess.Status.REJECTED:
-        access.status = StudentExerciseAccess.Status.PENDING
-        access.reviewed_by = None
-        access.reviewed_at = None
-        access.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    if not created:
+        update_fields = ["previous_lesson_note", "updated_at"]
+        access.previous_lesson_note = previous_lesson_note
+        if access.status == StudentExerciseAccess.Status.REJECTED:
+            access.status = StudentExerciseAccess.Status.PENDING
+            access.reviewed_by = None
+            access.reviewed_at = None
+            update_fields.extend(["status", "reviewed_by", "reviewed_at"])
+        access.save(update_fields=update_fields)
 
     return JsonResponse({"access": student_exercise_summary(access)}, status=201 if created else 200)
 

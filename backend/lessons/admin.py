@@ -197,6 +197,7 @@ class ExercisePlaybackPartForm(forms.ModelForm):
             "repeat_count",
             "text_above_table",
             "text_below_table",
+            "allow_for_all_users",
         )
         widgets = {
             "notes_per_beat": forms.NumberInput(attrs={"step": "0.5", "min": "0.5", "max": "8"}),
@@ -259,6 +260,7 @@ class ExercisePlaybackPartInline(admin.TabularInline):
         "repeat_count",
         "text_above_table",
         "text_below_table",
+        "allow_for_all_users",
     )
 
     def get_formset(self, request, obj=None, **kwargs):
@@ -336,6 +338,7 @@ def _exercise_to_export_dict(exercise):
             "repeat_count": part.repeat_count,
             "text_above_table": part.text_above_table,
             "text_below_table": part.text_below_table,
+            "allow_for_all_users": part.allow_for_all_users,
         })
 
     return {
@@ -480,6 +483,7 @@ def _import_exercise_from_dict(data):
             repeat_count=part_data.get("repeat_count", 1),
             text_above_table=part_data.get("text_above_table", ""),
             text_below_table=part_data.get("text_below_table", ""),
+            allow_for_all_users=bool(part_data.get("allow_for_all_users", False)),
         )
 
     return exercise
