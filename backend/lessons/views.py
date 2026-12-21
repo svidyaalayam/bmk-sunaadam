@@ -187,6 +187,7 @@ def redacted_exercise_dict(exercise, access_status="none"):
         "gamakam": "",
         "autoSubnotes": "",
         "manualSubnotes": "",
+        "importedHtml": "",
         "sessionId": exercise.session_id,
         "talamId": exercise.talam_id,
         "talamBeats": exercise.talam.beats,
@@ -240,6 +241,7 @@ def partial_exercise_dict(exercise, access_status="none"):
         "gamakam": "",
         "autoSubnotes": "",
         "manualSubnotes": "",
+        "importedHtml": "",
         "sections": [
             sec for sec in full.get("sections", [])
             if sec.get("id") in allowed_section_ids
@@ -1606,6 +1608,8 @@ def admin_update_exercise(request, exercise_id):
         exercise.auto_subnotes = str(payload.get("autoSubnotes") or "")
     if "manualSubnotes" in payload:
         exercise.manual_subnotes = str(payload.get("manualSubnotes") or "")
+    if "importedHtml" in payload:
+        exercise.imported_html = str(payload.get("importedHtml") or "")
 
     if "sessionId" in payload:
         try:

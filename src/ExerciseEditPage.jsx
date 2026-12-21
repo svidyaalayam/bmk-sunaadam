@@ -9,6 +9,7 @@ import {
   updateAlignedSectionToken,
   updateManualSubnotesToken,
 } from "./carnatic";
+import { formatSelectedRowText, parseHtmlTableRows } from "./htmlImport";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 
 function exerciseToDraft(exercise) {
@@ -114,6 +115,12 @@ export default function ExerciseEditPage() {
   const [sectionStatus, setSectionStatus] = useState("");
   const [sectionError, setSectionError] = useState("");
   const [editingCell, setEditingCell] = useState(null);
+  const [importedHtmlInput, setImportedHtmlInput] = useState("");
+  const [parsedHtmlRows, setParsedHtmlRows] = useState([]);
+  const [selectedHtmlRowIndex, setSelectedHtmlRowIndex] = useState(null);
+  const [htmlImportStatus, setHtmlImportStatus] = useState("");
+  const [htmlImportError, setHtmlImportError] = useState("");
+  const [savingImportedHtml, setSavingImportedHtml] = useState(false);
 
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
@@ -207,6 +214,21 @@ export default function ExerciseEditPage() {
   }, [currentExercise]);
 
   useEffect(() => {
+    const savedHtml = currentExercise?.importedHtml || "";
+    setImportedHtmlInput(savedHtml);
+    setSelectedHtmlRowIndex(null);
+    setHtmlImportStatus("");
+    if (savedHtml.trim()) {
+      const { rows, error } = parseHtmlTableRows(savedHtml);
+      setParsedHtmlRows(rows);
+      setHtmlImportError(error);
+    } else {
+      setParsedHtmlRows([]);
+      setHtmlImportError("");
+    }
+  }, [currentExercise?.id, currentExercise?.importedHtml]);
+
+  useEffect(() => {
     if (!sections.length) {
       setSelectedSectionId("");
       setSectionDraft(null);
@@ -270,6 +292,62 @@ export default function ExerciseEditPage() {
       setSelectedSessionId(String(updatedExercise.sessionId));
     }
   };
+
+  const handleHtmlFileUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setHtmlImportStatus("");
+    setHtmlImportError("");
+    try {
+      const text = await file.text();
+      setImportedHtmlInput(text);
+    } catch (err) {
+      setHtmlImportError(err?.message || "Could not read the uploaded HTML file.");
+    }
+  };
+
+  const handleImportParseHtml = async () => {
+    if (!currentExercise) return;
+    setHtmlImportStatus("");
+    setHtmlImportError("");
+    setSelectedHtmlRowIndex(null);
+
+    const { rows, error } = parseHtmlTableRows(importedHtmlInput);
+    setParsedHtmlRows(rows);
+    if (error) {
+      setHtmlImportError(error);
+      if (!importedHtmlInput.trim()) return;
+    }
+
+    setSavingImportedHtml(true);
+    try {
+      const data = await apiFetch(`/api/admin/exercises/${currentExercise.id}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ importedHtml: importedHtmlInput }),
+      });
+      replaceExerciseInState(data.exercise);
+      setHtmlImportStatus(
+        rows.length
+          ? `Saved original HTML and extracted ${rows.length} table row${rows.length === 1 ? "" : "s"}.`
+          : "Saved original HTML.",
+      );
+    } catch (err) {
+      setHtmlImportError(err?.message || "Could not save imported HTML.");
+    } finally {
+      setSavingImportedHtml(false);
+    }
+  };
+
+  const selectedHtmlRow = useMemo(
+    () => (
+      selectedHtmlRowIndex !== null
+        ? parsedHtmlRows.find((row) => row.rowIndex === selectedHtmlRowIndex) || null
+        : null
+    ),
+    [parsedHtmlRows, selectedHtmlRowIndex],
+  );
 
   const handleSaveExercise = async (event) => {
     event.preventDefault();
@@ -1217,6 +1295,188 @@ export default function ExerciseEditPage() {
                   )}
                 </div>
               </form>
+            </section>
+          )}
+
+          {currentExercise && (
+            <section aria-label="HTML Import" style={cardStyle}>
+              <h2 style={{ marginTop: 0, marginBottom: "0.4rem" }}>HTML Import</h2>
+              <p style={{ marginTop: 0, marginBottom: "0.9rem", fontSize: "0.86rem", color: "#475569" }}>
+                Upload an HTML file or paste HTML table markup below. Importing saves the original HTML on this exercise and extracts its table rows and cells without modifying existing exercise notes.
+              </p>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+                <label className="secondary-btn" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+                  <span>Upload HTML File</span>
+                  <input
+                    type="file"
+                    accept=".html,.htm,.txt,text/html,text/plain"
+                    onChange={handleHtmlFileUpload}
+                    style={{ display: "none" }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={handleImportParseHtml}
+                  disabled={savingImportedHtml}
+                >
+                  {savingImportedHtml ? "Importing & Parsing…" : "Import / Parse HTML"}
+                </button>
+                {htmlImportStatus && (
+                  <span role="status" style={{ color: "#15803d", fontWeight: 500 }}>
+                    {htmlImportStatus}
+                  </span>
+                )}
+                {htmlImportError && (
+                  <span role="alert" style={{ color: "#b91c1c", fontWeight: 500 }}>
+                    {htmlImportError}
+                  </span>
+                )}
+              </div>
+
+              <label style={{ ...fieldLabelStyle, marginBottom: "1rem" }}>
+                <span>Original HTML</span>
+                <textarea
+                  aria-label="Original HTML"
+                  rows={6}
+                  value={importedHtmlInput}
+                  onChange={(e) => setImportedHtmlInput(e.target.value)}
+                  placeholder="Paste HTML table content here..."
+                  spellCheck={false}
+                  style={monoTextareaStyle}
+                />
+              </label>
+
+              {parsedHtmlRows.length > 0 && (
+                <div style={{ marginBottom: "1rem" }}>
+                  <strong style={{ display: "block", marginBottom: "0.45rem", fontSize: "0.92rem" }}>
+                    Extracted Source Rows ({parsedHtmlRows.length})
+                  </strong>
+                  <div
+                    style={{
+                      overflowX: "auto",
+                      border: "1px solid rgba(148, 163, 184, 0.45)",
+                      borderRadius: "8px",
+                      background: "#fff",
+                    }}
+                  >
+                    <table
+                      aria-label="Extracted HTML table rows"
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                        fontSize: "0.84rem",
+                      }}
+                    >
+                      <tbody>
+                        {parsedHtmlRows.map((row) => {
+                          const isSelected = selectedHtmlRowIndex === row.rowIndex;
+                          return (
+                            <tr
+                              key={row.rowIndex}
+                              onClick={() => setSelectedHtmlRowIndex(row.rowIndex)}
+                              style={{
+                                cursor: "pointer",
+                                background: isSelected ? "#eff6ff" : "transparent",
+                              }}
+                            >
+                              <th
+                                scope="row"
+                                style={{
+                                  textAlign: "left",
+                                  padding: "0.45rem 0.65rem",
+                                  borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                  borderRight: "1px solid rgba(203, 213, 225, 0.9)",
+                                  background: isSelected ? "#dbeafe" : "#f8fafc",
+                                  whiteSpace: "nowrap",
+                                  fontFamily: "inherit",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", cursor: "pointer" }}>
+                                  <input
+                                    type="radio"
+                                    name="selected-html-row"
+                                    checked={isSelected}
+                                    onChange={() => setSelectedHtmlRowIndex(row.rowIndex)}
+                                  />
+                                  <span>
+                                    Row {row.rowIndex + 1}
+                                    {row.kind === "notes" ? " (Notes)" : row.kind === "lyrics" ? " (Lyrics)" : row.kind === "header" ? " (Header)" : ""}
+                                  </span>
+                                </label>
+                              </th>
+                              {row.cells.length === 0 ? (
+                                <td
+                                  style={{
+                                    padding: "0.45rem 0.65rem",
+                                    borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                    color: "#94a3b8",
+                                    fontStyle: "italic",
+                                  }}
+                                >
+                                  (No cells)
+                                </td>
+                              ) : (
+                                row.cells.map((cell) => (
+                                  <td
+                                    key={cell.cellIndex}
+                                    colSpan={cell.colspan > 1 ? cell.colspan : undefined}
+                                    rowSpan={cell.rowspan > 1 ? cell.rowspan : undefined}
+                                    title={
+                                      cell.colspan > 1 || cell.rowspan > 1
+                                        ? `Cell ${cell.cellIndex + 1} (colspan=${cell.colspan}, rowspan=${cell.rowspan})`
+                                        : `Cell ${cell.cellIndex + 1}`
+                                    }
+                                    style={{
+                                      padding: "0.45rem 0.65rem",
+                                      borderBottom: "1px solid rgba(203, 213, 225, 0.7)",
+                                      borderRight: "1px solid rgba(226, 232, 240, 0.8)",
+                                      whiteSpace: "pre-wrap",
+                                      verticalAlign: "top",
+                                    }}
+                                  >
+                                    {cell.text === "" ? (
+                                      <span style={{ color: "#94a3b8", fontStyle: "italic" }}>(empty)</span>
+                                    ) : (
+                                      cell.text
+                                    )}
+                                  </td>
+                                ))
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {selectedHtmlRow && (
+                <div>
+                  <strong style={{ display: "block", marginBottom: "0.35rem", fontSize: "0.92rem" }}>
+                    Selected Row Display (Row {selectedHtmlRow.rowIndex + 1})
+                  </strong>
+                  <div
+                    aria-label="Selected row cells joined by spaces"
+                    style={{
+                      padding: "0.65rem 0.8rem",
+                      borderRadius: "8px",
+                      border: "1px solid rgba(148, 163, 184, 0.5)",
+                      background: "#f8fafc",
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                      fontSize: "0.86rem",
+                      whiteSpace: "pre-wrap",
+                      overflowX: "auto",
+                    }}
+                  >
+                    {formatSelectedRowText(selectedHtmlRow)}
+                  </div>
+                </div>
+              )}
             </section>
           )}
         </>

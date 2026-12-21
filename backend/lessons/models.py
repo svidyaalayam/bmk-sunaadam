@@ -236,6 +236,7 @@ class Exercise(models.Model):
     gamakam = models.TextField(blank=True, default="")
     auto_subnotes = models.TextField(blank=True, default="")
     manual_subnotes = models.TextField(blank=True, default="")
+    imported_html = models.TextField(blank=True, default="")
     session = models.ForeignKey(Session, related_name="exercises", on_delete=models.CASCADE)
     talam = models.ForeignKey(Talam, related_name="exercises", on_delete=models.PROTECT)
     melakarta = models.ForeignKey(
@@ -324,6 +325,7 @@ class Exercise(models.Model):
             "gamakam": self.gamakam,
             "autoSubnotes": self.auto_subnotes,
             "manualSubnotes": self.manual_subnotes,
+            "importedHtml": self.imported_html,
             "sessionId": self.session_id,
             "talamId": self.talam_id,
             "talamBeats": self.talam.beats,
