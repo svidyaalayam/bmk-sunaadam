@@ -18,7 +18,7 @@ import {
   parseLyrics,
   parseGamakams,
   parseSubnotes,
-  expandSubnotesForNote,
+  expandSubnotesForNoteSlots,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
 } from "./carnatic";
@@ -1223,10 +1223,12 @@ export default function CarnaticPage() {
       table?.gamakams?.[sourceNoteIndex],
       gamakamEnabled,
     );
-    const expandedSingle = expandSubnotesForNote({
+    const expandedSingle = expandSubnotesForNoteSlots({
       note: position.note,
-      subnoteToken: gamakamEnabled ? (table?.subnotes?.[sourceNoteIndex] || "") : "",
-      duration: position.duration,
+      slots: (position.slots || [{ duration: position.duration, sourceNoteIndex }]).map((slot) => ({
+        duration: slot.duration,
+        subnoteToken: gamakamEnabled ? (table?.subnotes?.[slot.sourceNoteIndex] || "") : "",
+      })),
       startTime: 0,
       swaraIntervals: resolvedIntervals,
       gamakamCurve: resolvedGamakam,
@@ -2248,23 +2250,34 @@ export default function CarnaticPage() {
       reportExportProgress("Building note audio", 0, totalNotes, "notes");
       for (const { scheduledNotes } of exportTables) {
         let continuationDuration = 0;
+        let continuationSlots = [];
         const tableNoteEvents = [];
         for (let index = scheduledNotes.length - 1; index >= 0; index -= 1) {
           const current = scheduledNotes[index];
           if (current.note.startsWith(";")) {
-            continuationDuration += noteDurationUnits(current.note) * current.secondsPerUnit;
+            const slotDur = noteDurationUnits(current.note) * current.secondsPerUnit;
+            continuationDuration += slotDur;
+            continuationSlots.unshift({
+              duration: slotDur,
+              subnoteToken: gamakamEnabled ? (current.subnoteToken || "") : "",
+            });
           } else {
-            const noteDur = noteDurationUnits(current.note) * current.secondsPerUnit
-              + continuationDuration;
+            const mainSlotDur = noteDurationUnits(current.note) * current.secondsPerUnit;
+            const noteDur = mainSlotDur + continuationDuration;
             const gamakamCurve = resolveNoteGamakamCurve(
               current.note,
               current.gamakamToken,
               gamakamEnabled,
             );
-            const expandedSubnotes = expandSubnotesForNote({
+            const expandedSubnotes = expandSubnotesForNoteSlots({
               note: current.note,
-              subnoteToken: gamakamEnabled ? (current.subnoteToken || "") : "",
-              duration: noteDur,
+              slots: [
+                {
+                  duration: mainSlotDur,
+                  subnoteToken: gamakamEnabled ? (current.subnoteToken || "") : "",
+                },
+                ...continuationSlots,
+              ],
               startTime: current.timestamp,
               swaraIntervals: current.swaraIntervals,
               gamakamCurve,
@@ -2289,6 +2302,7 @@ export default function CarnaticPage() {
               })),
             });
             continuationDuration = 0;
+            continuationSlots = [];
           }
           audioNotesProcessed += 1;
           if (audioNotesProcessed % 50 === 0 || audioNotesProcessed === totalNotes) {
@@ -4949,20 +4963,39 @@ function buildScheduledAudioEvents(
           prevCellKey = cellKey;
 
           const isContinuation = note.startsWith(";");
-          const sourceNoteIndex = getSourceNoteIndex(
-            noteIndex,
-            notes,
-            table.nonRepeatingNoteIndices || [],
-            repeatToCompleteTalam,
+          const resolveSlotSourceIndex = (idx) => (
+            table.nonRepeatingNoteIndices?.length
+              ? getSourceNoteIndex(
+                idx,
+                notes,
+                table.nonRepeatingNoteIndices,
+                repeatToCompleteTalam,
+              )
+              : repeatToCompleteTalam && notes.length
+                ? idx % notes.length
+                : idx
           );
+          const sourceNoteIndex = resolveSlotSourceIndex(noteIndex);
           let durationUnits = units;
+          const subnoteSlots = isContinuation
+            ? []
+            : [{
+              duration: units * secondsPerUnit,
+              subnoteToken: gamakamEnabled ? (table.subnotes?.[sourceNoteIndex] || "") : "",
+            }];
           if (!isContinuation) {
             let continuationIndex = noteIndex + 1;
             while (
               continuationIndex < allNotes.length
               && allNotes[continuationIndex].startsWith(";")
             ) {
-              durationUnits += noteDurationUnits(allNotes[continuationIndex]);
+              const contUnits = noteDurationUnits(allNotes[continuationIndex]);
+              durationUnits += contUnits;
+              const contSourceIndex = resolveSlotSourceIndex(continuationIndex);
+              subnoteSlots.push({
+                duration: contUnits * secondsPerUnit,
+                subnoteToken: gamakamEnabled ? (table.subnotes?.[contSourceIndex] || "") : "",
+              });
               continuationIndex += 1;
             }
           }
@@ -4976,10 +5009,9 @@ function buildScheduledAudioEvents(
             || null;
           const expandedSubnotes = isContinuation
             ? []
-            : expandSubnotesForNote({
+            : expandSubnotesForNoteSlots({
               note,
-              subnoteToken: gamakamEnabled ? (table.subnotes?.[sourceNoteIndex] || "") : "",
-              duration: noteDuration,
+              slots: subnoteSlots,
               startTime: noteStartTime,
               swaraIntervals: noteSwaraIntervals,
               gamakamCurve,
@@ -5119,6 +5151,19 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
           table.nonRepeatingNoteIndices || [],
           repeatToCompleteTalam,
         ),
+        slots: (current.slotIndices || [current.noteIndex]).map((slotNoteIdx, idx) => ({
+          duration: (secondsPerBeat / notesPerBeat) * ((current.slotUnits?.[idx] ?? current.durationUnits) / 4),
+          sourceNoteIndex: table.nonRepeatingNoteIndices?.length
+            ? getSourceNoteIndex(
+              slotNoteIdx,
+              notes,
+              table.nonRepeatingNoteIndices,
+              repeatToCompleteTalam,
+            )
+            : repeatToCompleteTalam && notes.length
+              ? slotNoteIdx % notes.length
+              : slotNoteIdx,
+        })),
         isContinuation: current.note.startsWith(";"),
         beatKey: `${tableIndex}-${activeRowIndex}-${activeBeatIndex}`,
       };
@@ -5227,13 +5272,19 @@ function getTableNotePosition(rows, localPlaybackTime, secondsPerBeat, notesPerB
           let startIndex = noteIndex;
           const allNotes = rows.flat(2);
           while (startIndex > 0 && allNotes[startIndex].startsWith(";")) startIndex -= 1;
-          let durationUnits = noteDurationUnits(allNotes[startIndex]);
+          const firstUnits = noteDurationUnits(allNotes[startIndex]);
+          let durationUnits = firstUnits;
+          const slotIndices = [startIndex];
+          const slotUnits = [firstUnits];
           let continuationIndex = startIndex + 1;
           while (
             continuationIndex < allNotes.length &&
             allNotes[continuationIndex].startsWith(";")
           ) {
-            durationUnits += noteDurationUnits(allNotes[continuationIndex]);
+            const contUnits = noteDurationUnits(allNotes[continuationIndex]);
+            durationUnits += contUnits;
+            slotIndices.push(continuationIndex);
+            slotUnits.push(contUnits);
             continuationIndex += 1;
           }
           return {
@@ -5243,6 +5294,8 @@ function getTableNotePosition(rows, localPlaybackTime, secondsPerBeat, notesPerB
             rowIndex,
             beatIndex,
             durationUnits,
+            slotIndices,
+            slotUnits,
           };
         }
         elapsedUnits += units;

@@ -11,6 +11,7 @@ import {
   buildSectionAlignmentData,
   updateAlignedSectionToken,
   expandSubnotesForNote,
+  expandSubnotesForNoteSlots,
   applyRagamSubnotePatterns,
 } from "../src/carnatic.js";
 import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
@@ -352,4 +353,118 @@ test("applyRagamSubnotePatterns matches patterns across octaves and shifts subno
   });
   assert.equal(withContinuation.matchCount, 1);
   assert.equal(withContinuation.subnotes, "- - - G+x2,R+x2,G+,R+x3 - - -");
+});
+
+test("expandSubnotesForNoteSlots aligns subnotes to individual main-note and ';' duration slots", () => {
+  // 1. Main note S, subnotes Sx1,Rx1 -> subnote plays for 1 second (0.5s S + 0.5s R)
+  const test1 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [{ duration: 1, subnoteToken: "Sx1,Rx1" }],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test1.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 0.5 },
+      { note: "R", time: 0.5, duration: 0.5 },
+    ],
+  );
+
+  // 2. Main note S ;, subnotes Sx1,Rx1 - -> subnote plays only in the first second
+  const test2 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+      { duration: 1, subnoteToken: "-" },
+    ],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test2.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 0.5 },
+      { note: "R", time: 0.5, duration: 0.5 },
+      { note: "S", time: 1, duration: 1 },
+    ],
+  );
+
+  // 3. Main note S ; ;, subnotes Sx1,Rx1 - - -> subnote plays only in the first second
+  const test3 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+      { duration: 1, subnoteToken: "-" },
+      { duration: 1, subnoteToken: "-" },
+    ],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test3.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 0.5 },
+      { note: "R", time: 0.5, duration: 0.5 },
+      { note: "S", time: 1, duration: 2 },
+    ],
+  );
+
+  // 4. Main note S ; ;, subnotes Sx1,Rx1 - Sx1,Rx1 -> subnotes play in 1st and 3rd seconds
+  const test4 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+      { duration: 1, subnoteToken: "-" },
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+    ],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test4.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 0.5 },
+      { note: "R", time: 0.5, duration: 0.5 },
+      { note: "S", time: 1, duration: 1 },
+      { note: "S", time: 2, duration: 0.5 },
+      { note: "R", time: 2.5, duration: 0.5 },
+    ],
+  );
+
+  // 5. Main note S ; ; ;, subnotes Sx1,Rx1 - Sx1,Rx1 - -> subnotes play in 1st and 3rd seconds
+  const test5 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+      { duration: 1, subnoteToken: "-" },
+      { duration: 1, subnoteToken: "Sx1,Rx1" },
+      { duration: 1, subnoteToken: "-" },
+    ],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test5.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 0.5 },
+      { note: "R", time: 0.5, duration: 0.5 },
+      { note: "S", time: 1, duration: 1 },
+      { note: "S", time: 2, duration: 0.5 },
+      { note: "R", time: 2.5, duration: 0.5 },
+      { note: "S", time: 3, duration: 1 },
+    ],
+  );
+
+  // 6. Main note S ; ;, subnotes - - - -> no subnotes play; main note plays for 3 seconds
+  const test6 = expandSubnotesForNoteSlots({
+    note: "S",
+    slots: [
+      { duration: 1, subnoteToken: "-" },
+      { duration: 1, subnoteToken: "-" },
+      { duration: 1, subnoteToken: "-" },
+    ],
+    startTime: 0,
+  });
+  assert.deepEqual(
+    test6.map((s) => ({ note: s.note, time: s.time, duration: s.duration })),
+    [
+      { note: "S", time: 0, duration: 3 },
+    ],
+  );
 });

@@ -183,6 +183,73 @@ export function expandSubnotesForNote({
     : [{ note, time: startTime, duration, swaraIntervals, gamakamCurve }];
 }
 
+function isPlainSubnoteSlotToken(subnoteToken = "") {
+  const trimmed = String(subnoteToken || "").trim();
+  if (!trimmed || trimmed === "-") return true;
+  const parsedTokens = trimmed
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map(parseSubnoteToken);
+  return !parsedTokens.length || parsedTokens.every((t) => t.note.startsWith(";"));
+}
+
+export function expandSubnotesForNoteSlots({
+  note,
+  slots = [],
+  startTime = 0,
+  swaraIntervals = null,
+  gamakamCurve = null,
+} = {}) {
+  if (!Array.isArray(slots) || !slots.length) {
+    return [{ note, time: startTime, duration: 0, swaraIntervals, gamakamCurve }];
+  }
+
+  const totalDuration = slots.reduce((sum, slot) => sum + (Number(slot?.duration) || 0), 0);
+  if (slots.every((slot) => isPlainSubnoteSlotToken(slot?.subnoteToken))) {
+    return [{ note, time: startTime, duration: totalDuration, swaraIntervals, gamakamCurve }];
+  }
+
+  const result = [];
+  let cursorTime = startTime;
+  let prevIsPlain = false;
+
+  for (const slot of slots) {
+    const slotDuration = Number(slot?.duration) || 0;
+    const token = String(slot?.subnoteToken || "").trim();
+    if (isPlainSubnoteSlotToken(token)) {
+      if (prevIsPlain && result.length > 0) {
+        result[result.length - 1].duration += slotDuration;
+      } else {
+        result.push({
+          note,
+          time: cursorTime,
+          duration: slotDuration,
+          swaraIntervals,
+          gamakamCurve: result.length === 0 ? gamakamCurve : null,
+        });
+        prevIsPlain = true;
+      }
+    } else {
+      const slotExpanded = expandSubnotesForNote({
+        note,
+        subnoteToken: token,
+        duration: slotDuration,
+        startTime: cursorTime,
+        swaraIntervals,
+        gamakamCurve: result.length === 0 ? gamakamCurve : null,
+      });
+      result.push(...slotExpanded);
+      prevIsPlain = false;
+    }
+    cursorTime += slotDuration;
+  }
+
+  return result.length
+    ? result
+    : [{ note, time: startTime, duration: totalDuration, swaraIntervals, gamakamCurve }];
+}
+
 function parseCarnaticNoteParts(rawNote) {
   const clean = stripGamakamTag(String(rawNote || "").trim());
   if (/^;[*_]{0,2}$/.test(clean)) {
