@@ -12,6 +12,9 @@ import {
   updateAlignedSectionToken,
   expandSubnotesForNote,
   expandSubnotesForNoteSlots,
+  resolveEffectiveSubnotes,
+  updateManualSubnotesToken,
+  reconcileManualSubnotesWithAuto,
   applyRagamSubnotePatterns,
 } from "../src/carnatic.js";
 import { scheduleHybridGamakam, scheduleLegatoPitchCurve } from "../src/carnaticAudio.js";
@@ -466,5 +469,107 @@ test("expandSubnotesForNoteSlots aligns subnotes to individual main-note and ';'
     [
       { note: "S", time: 0, duration: 3 },
     ],
+  );
+});
+
+test("resolveEffectiveSubnotes and updateManualSubnotesToken handle auto/manual separation and override initialization", () => {
+  const notes = "S R G M P";
+  const autoSubnotes = "Sx1,Rx1 Rx1,Gx1 Gx1,Mx1 Mx1,Px1 -";
+
+  // 1. New exercise with no manual subnotes -> uses Auto_subnotes
+  assert.deepEqual(
+    resolveEffectiveSubnotes({ notes, autoSubnotes, manualSubnotes: "" }),
+    ["Sx1,Rx1", "Rx1,Gx1", "Gx1,Mx1", "Mx1,Px1", "-"],
+  );
+
+  // 2. User enters manual subnotes for note S -> initializes other empty fields with '.'
+  const manualAfterFirstEdit = updateManualSubnotesToken({
+    rawManualSubnotes: "",
+    noteCount: 5,
+    colIdx: 0,
+    nextToken: "Sx1,Gx1",
+  });
+  assert.equal(manualAfterFirstEdit, "Sx1,Gx1 . . . .");
+
+  // 3. User edits note G manually -> preserves S and '.' on others
+  const manualAfterSecondEdit = updateManualSubnotesToken({
+    rawManualSubnotes: manualAfterFirstEdit,
+    noteCount: 5,
+    colIdx: 2,
+    nextToken: "Gx1,Px1",
+  });
+  assert.equal(manualAfterSecondEdit, "Sx1,Gx1 . Gx1,Px1 . .");
+
+  // 4, 5, 6. User disables note M with '-' -> '.' uses Auto, '-' disables, custom uses Manual
+  const manualWithDisable = updateManualSubnotesToken({
+    rawManualSubnotes: manualAfterSecondEdit,
+    noteCount: 5,
+    colIdx: 3,
+    nextToken: "-",
+  });
+  assert.equal(manualWithDisable, "Sx1,Gx1 . Gx1,Px1 - .");
+  assert.deepEqual(
+    resolveEffectiveSubnotes({ notes, autoSubnotes, manualSubnotes: manualWithDisable }),
+    ["Sx1,Gx1", "Rx1,Gx1", "Gx1,Px1", "-", "-"],
+  );
+
+  // 7. Regenerating Auto_subnotes updates automatic values without changing manual values
+  const regeneratedAuto = "Sx1,Mx1 Rx1,Mx1 Gx1,Px1 Mx1,Dx1 Px1,Dx1";
+  assert.deepEqual(
+    resolveEffectiveSubnotes({
+      notes,
+      autoSubnotes: regeneratedAuto,
+      manualSubnotes: manualWithDisable,
+    }),
+    ["Sx1,Gx1", "Rx1,Mx1", "Gx1,Px1", "-", "Px1,Dx1"],
+  );
+
+  // 8. buildSectionAlignmentData retains both autoSubnotes and manualSubnotes
+  const aligned = buildSectionAlignmentData({
+    notes,
+    autoSubnotes: regeneratedAuto,
+    manualSubnotes: manualWithDisable,
+  });
+  assert.deepEqual(aligned.autoSubnotes, ["Sx1,Mx1", "Rx1,Mx1", "Gx1,Px1", "Mx1,Dx1", "Px1,Dx1"]);
+  assert.deepEqual(aligned.manualSubnotes, ["Sx1,Gx1", ".", "Gx1,Px1", "-", "."]);
+
+  // 9. Existing exercise with legacy subnotes (no auto/manual fields) remains compatible
+  assert.deepEqual(
+    resolveEffectiveSubnotes({
+      notes,
+      autoSubnotes: "",
+      manualSubnotes: "",
+      legacySubnotes: "- R1,G1 - - -",
+    }),
+    ["-", "R1,G1", "-", "-", "-"],
+  );
+
+  // 10. Auto_subnotes is empty (and no manual/legacy) -> does not generate unintended subnotes
+  assert.deepEqual(
+    resolveEffectiveSubnotes({
+      notes,
+      autoSubnotes: "",
+      manualSubnotes: "",
+      legacySubnotes: "",
+    }),
+    [],
+  );
+
+  // 11. Reconciling manual subnotes with newly generated auto subnotes replaces matching tokens with '.'
+  assert.equal(
+    reconcileManualSubnotesWithAuto({
+      notes,
+      autoSubnotes: "Sx1,Rx1 Rx1,Gx1 Gx1,Mx1 - -",
+      manualSubnotes: "Sx1,Rx1 Rx1,Px1 Gx1,Mx1 - Px1,Dx1",
+    }),
+    ". Rx1,Px1 . . Px1,Dx1",
+  );
+  assert.equal(
+    reconcileManualSubnotesWithAuto({
+      notes,
+      autoSubnotes: "Sx1,Rx1 Rx1,Gx1 Gx1,Mx1 - -",
+      manualSubnotes: "",
+    }),
+    "",
   );
 });

@@ -17,7 +17,7 @@ import {
   noteDurationUnits,
   parseLyrics,
   parseGamakams,
-  parseSubnotes,
+  resolveEffectiveSubnotes,
   expandSubnotesForNoteSlots,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
@@ -1384,7 +1384,8 @@ export default function CarnaticPage() {
         notes: currentExercise.notes,
         lyrics: currentExercise.lyrics,
         gamakam: currentExercise.gamakam || "",
-        subnotes: currentExercise.subnotes || "",
+        autoSubnotes: currentExercise.autoSubnotes || "",
+        manualSubnotes: currentExercise.manualSubnotes || "",
         talamName: currentTalam?.name || currentExercise.talamName,
         ragamName: selectedRagam?.name || currentExercise.ragamName,
         repeatToCompleteTalam,
@@ -4573,35 +4574,49 @@ function getExerciseSections(exercise, selectedRagam = null) {
   if (!exercise) return [];
   if (exercise.sections?.length) {
     const hasSectionRagams = exercise.sections.some((section) => section.ragamId);
-    return exercise.sections.map((section) => ({
-      ...section,
-      description: section.description || "",
-      noTalam: Boolean(section.noTalam),
-      swaraIntervals: exercise.ragamId
-        ? selectedRagam?.swaraIntervals || exercise.swaraIntervals
-        : section.ragamId
-          ? section.swaraIntervals
-          : hasSectionRagams
-            ? exercise.swaraIntervals
-            : selectedRagam?.swaraIntervals || exercise.swaraIntervals,
-      notes: parseCarnaticNotes(section.notes),
-      lyrics: parseLyrics(section.lyrics),
-      gamakam: section.gamakam || "",
-      gamakams: parseGamakams(section.gamakam || ""),
-      subnotesRaw: section.subnotes || "",
-      subnotes: parseSubnotes(section.subnotes || ""),
-    }));
+    return exercise.sections.map((section) => {
+      const notes = parseCarnaticNotes(section.notes);
+      return {
+        ...section,
+        description: section.description || "",
+        noTalam: Boolean(section.noTalam),
+        swaraIntervals: exercise.ragamId
+          ? selectedRagam?.swaraIntervals || exercise.swaraIntervals
+          : section.ragamId
+            ? section.swaraIntervals
+            : hasSectionRagams
+              ? exercise.swaraIntervals
+              : selectedRagam?.swaraIntervals || exercise.swaraIntervals,
+        notes,
+        lyrics: parseLyrics(section.lyrics),
+        gamakam: section.gamakam || "",
+        gamakams: parseGamakams(section.gamakam || ""),
+        autoSubnotesRaw: section.autoSubnotes || "",
+        manualSubnotesRaw: section.manualSubnotes || "",
+        subnotes: resolveEffectiveSubnotes({
+          notes,
+          autoSubnotes: section.autoSubnotes || "",
+          manualSubnotes: section.manualSubnotes || "",
+        }),
+      };
+    });
   }
+  const exerciseNotes = parseCarnaticNotes(exercise.notes);
   return [{
     title: "Main",
     description: "",
     noTalam: false,
-    notes: parseCarnaticNotes(exercise.notes),
+    notes: exerciseNotes,
     lyrics: parseLyrics(exercise.lyrics),
     gamakam: exercise.gamakam || "",
     gamakams: parseGamakams(exercise.gamakam || ""),
-    subnotesRaw: exercise.subnotes || "",
-    subnotes: parseSubnotes(exercise.subnotes || ""),
+    autoSubnotesRaw: exercise.autoSubnotes || "",
+    manualSubnotesRaw: exercise.manualSubnotes || "",
+    subnotes: resolveEffectiveSubnotes({
+      notes: exerciseNotes,
+      autoSubnotes: exercise.autoSubnotes || "",
+      manualSubnotes: exercise.manualSubnotes || "",
+    }),
   }];
 }
 

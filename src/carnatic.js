@@ -77,10 +77,10 @@ export function splitSpaceTokens(value = "") {
   return String(value || "").trim().split(/\s+/).filter(Boolean);
 }
 
-export function alignTokensToNotesLength(noteCount, rawValue = "") {
+export function alignTokensToNotesLength(noteCount, rawValue = "", fallback = "-") {
   const tokens = splitSpaceTokens(rawValue);
   if (!tokens.length || noteCount <= 0) return [];
-  return Array.from({ length: noteCount }, (_, index) => tokens[index] ?? "-");
+  return Array.from({ length: noteCount }, (_, index) => tokens[index] ?? fallback);
 }
 
 export function buildSectionAlignmentData({
@@ -88,6 +88,8 @@ export function buildSectionAlignmentData({
   lyrics = "",
   gamakam = "",
   subnotes = "",
+  autoSubnotes = "",
+  manualSubnotes = "",
 } = {}) {
   const notesArray = splitSpaceTokens(notes);
   const count = notesArray.length;
@@ -96,7 +98,95 @@ export function buildSectionAlignmentData({
     lyrics: alignTokensToNotesLength(count, lyrics),
     gamakam: alignTokensToNotesLength(count, gamakam),
     subnotes: alignTokensToNotesLength(count, subnotes),
+    autoSubnotes: alignTokensToNotesLength(count, autoSubnotes),
+    manualSubnotes: alignTokensToNotesLength(count, manualSubnotes, "."),
   };
+}
+
+export function updateManualSubnotesToken({
+  rawManualSubnotes = "",
+  noteCount = 0,
+  colIdx = 0,
+  nextToken = "",
+} = {}) {
+  if (noteCount <= 0 || colIdx < 0 || colIdx >= noteCount) return rawManualSubnotes;
+  const cleaned = String(nextToken ?? "").trim().replace(/\s+/g, "_");
+  const existing = splitSpaceTokens(rawManualSubnotes);
+  if (!existing.length) {
+    if (!cleaned) return "";
+    const initialized = Array.from({ length: noteCount }, () => ".");
+    initialized[colIdx] = cleaned;
+    return initialized.join(" ");
+  }
+  const base = Array.from({ length: noteCount }, (_, index) => existing[index] ?? ".");
+  base[colIdx] = cleaned || ".";
+  return base.join(" ");
+}
+
+export function resolveEffectiveSubnotes({
+  notes = [],
+  autoSubnotes = "",
+  manualSubnotes = "",
+  legacySubnotes = "",
+} = {}) {
+  const notesArray = Array.isArray(notes) ? notes : splitSpaceTokens(notes);
+  const noteCount = notesArray.length;
+  if (noteCount <= 0) return [];
+
+  const manualTokens = Array.isArray(manualSubnotes)
+    ? manualSubnotes
+    : splitSpaceTokens(manualSubnotes);
+  const autoTokens = Array.isArray(autoSubnotes)
+    ? autoSubnotes
+    : splitSpaceTokens(autoSubnotes);
+  const legacyTokens = Array.isArray(legacySubnotes)
+    ? legacySubnotes
+    : splitSpaceTokens(legacySubnotes);
+
+  const manualInitialized = manualTokens.length > 0;
+  const hasAuto = autoTokens.length > 0;
+  const hasLegacy = legacyTokens.length > 0;
+
+  if (!manualInitialized && !hasAuto && !hasLegacy) {
+    return [];
+  }
+
+  const autoAt = (index) => {
+    if (hasAuto) return String(autoTokens[index] ?? "").trim() || "-";
+    if (hasLegacy) return String(legacyTokens[index] ?? "").trim() || "-";
+    return "-";
+  };
+
+  return Array.from({ length: noteCount }, (_, index) => {
+    if (!manualInitialized) return autoAt(index);
+    const manualToken = String(manualTokens[index] ?? "").trim();
+    if (!manualToken || manualToken === ".") return autoAt(index);
+    if (manualToken === "-") return "-";
+    return manualToken;
+  });
+}
+
+export function reconcileManualSubnotesWithAuto({
+  notes = [],
+  autoSubnotes = "",
+  manualSubnotes = "",
+} = {}) {
+  const manualTokens = Array.isArray(manualSubnotes)
+    ? manualSubnotes
+    : splitSpaceTokens(manualSubnotes);
+  if (!manualTokens.length) return "";
+
+  const notesArray = Array.isArray(notes) ? notes : splitSpaceTokens(notes);
+  const noteCount = notesArray.length || manualTokens.length;
+  const autoTokens = Array.isArray(autoSubnotes)
+    ? autoSubnotes
+    : splitSpaceTokens(autoSubnotes);
+
+  return Array.from({ length: noteCount }, (_, index) => {
+    const manualToken = String(manualTokens[index] ?? ".").trim() || ".";
+    const autoToken = String(autoTokens[index] ?? "-").trim() || "-";
+    return manualToken === autoToken ? "." : manualToken;
+  }).join(" ");
 }
 
 export function updateAlignedSectionToken({

@@ -1,41 +1,53 @@
 import { useEffect, useMemo, useState } from "react";
 import AccountMenu from "./AccountMenu";
 import { useAuth } from "./auth";
-import { buildTableSchedule, parseCarnaticNotes, parseLyrics } from "./carnatic";
+import { buildTableSchedule, parseCarnaticNotes, parseLyrics, resolveEffectiveSubnotes } from "./carnatic";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 import VocalSynthPanel from "./VocalSynthPanel";
 
 function normalizeExerciseSections(exercise) {
   if (!exercise) return [];
   if (Array.isArray(exercise.sections) && exercise.sections.length) {
-    return exercise.sections.map((section) => ({
-      ...section,
-      description: section.description || "",
-      noTalam: Boolean(section.noTalam),
-      notes: Array.isArray(section.notes)
+    return exercise.sections.map((section) => {
+      const notes = Array.isArray(section.notes)
         ? section.notes
-        : parseCarnaticNotes(section.notes || ""),
-      lyrics: Array.isArray(section.lyrics)
-        ? section.lyrics
-        : parseLyrics(section.lyrics || ""),
-      gamakam: section.gamakam || "",
-      subnotes: section.subnotes || "",
-    }));
+        : parseCarnaticNotes(section.notes || "");
+      return {
+        ...section,
+        description: section.description || "",
+        noTalam: Boolean(section.noTalam),
+        notes,
+        lyrics: Array.isArray(section.lyrics)
+          ? section.lyrics
+          : parseLyrics(section.lyrics || ""),
+        gamakam: section.gamakam || "",
+        subnotes: resolveEffectiveSubnotes({
+          notes,
+          autoSubnotes: section.autoSubnotes || "",
+          manualSubnotes: section.manualSubnotes || "",
+        }),
+      };
+    });
   }
+  const exerciseNotes = Array.isArray(exercise.notes)
+    ? exercise.notes
+    : parseCarnaticNotes(exercise.notes || "");
   return [
     {
       id: "main",
       title: "Main",
       description: "",
       noTalam: false,
-      notes: Array.isArray(exercise.notes)
-        ? exercise.notes
-        : parseCarnaticNotes(exercise.notes || ""),
+      notes: exerciseNotes,
       lyrics: Array.isArray(exercise.lyrics)
         ? exercise.lyrics
         : parseLyrics(exercise.lyrics || ""),
       gamakam: exercise.gamakam || "",
-      subnotes: exercise.subnotes || "",
+      subnotes: resolveEffectiveSubnotes({
+        notes: exerciseNotes,
+        autoSubnotes: exercise.autoSubnotes || "",
+        manualSubnotes: exercise.manualSubnotes || "",
+      }),
     },
   ];
 }

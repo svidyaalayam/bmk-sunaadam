@@ -185,7 +185,8 @@ def redacted_exercise_dict(exercise, access_status="none"):
         "notes": "",
         "lyrics": "",
         "gamakam": "",
-        "subnotes": "",
+        "autoSubnotes": "",
+        "manualSubnotes": "",
         "sessionId": exercise.session_id,
         "talamId": exercise.talam_id,
         "talamBeats": exercise.talam.beats,
@@ -237,7 +238,8 @@ def partial_exercise_dict(exercise, access_status="none"):
         "notes": "",
         "lyrics": "",
         "gamakam": "",
-        "subnotes": "",
+        "autoSubnotes": "",
+        "manualSubnotes": "",
         "sections": [
             sec for sec in full.get("sections", [])
             if sec.get("id") in allowed_section_ids
@@ -1600,8 +1602,10 @@ def admin_update_exercise(request, exercise_id):
         exercise.lyrics = str(payload.get("lyrics") or "")
     if "gamakam" in payload:
         exercise.gamakam = str(payload.get("gamakam") or "")
-    if "subnotes" in payload:
-        exercise.subnotes = str(payload.get("subnotes") or "")
+    if "autoSubnotes" in payload:
+        exercise.auto_subnotes = str(payload.get("autoSubnotes") or "")
+    if "manualSubnotes" in payload:
+        exercise.manual_subnotes = str(payload.get("manualSubnotes") or "")
 
     if "sessionId" in payload:
         try:
@@ -1687,8 +1691,10 @@ def _apply_section_payload(section, payload):
         section.lyrics = str(payload.get("lyrics") or "")
     if "gamakam" in payload:
         section.gamakam = str(payload.get("gamakam") or "")
-    if "subnotes" in payload:
-        section.subnotes = str(payload.get("subnotes") or "")
+    if "autoSubnotes" in payload:
+        section.auto_subnotes = str(payload.get("autoSubnotes") or "")
+    if "manualSubnotes" in payload:
+        section.manual_subnotes = str(payload.get("manualSubnotes") or "")
     if "position" in payload:
         pos, pos_err = _parse_non_negative_int(payload.get("position"), "Position")
         if pos_err:

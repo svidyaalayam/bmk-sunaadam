@@ -4,8 +4,10 @@ import { apiFetch, useAuth } from "./auth";
 import {
   applyRagamSubnotePatterns,
   buildSectionAlignmentData,
+  reconcileManualSubnotesWithAuto,
   splitSpaceTokens,
   updateAlignedSectionToken,
+  updateManualSubnotesToken,
 } from "./carnatic";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
 
@@ -26,7 +28,8 @@ function exerciseToDraft(exercise) {
     notes: exercise.notes || "",
     lyrics: exercise.lyrics || "",
     gamakam: exercise.gamakam || "",
-    subnotes: exercise.subnotes || "",
+    autoSubnotes: exercise.autoSubnotes || "",
+    manualSubnotes: exercise.manualSubnotes || "",
   };
 }
 
@@ -42,7 +45,8 @@ function sectionToDraft(section) {
     notes: section.notes || "",
     lyrics: section.lyrics || "",
     gamakam: section.gamakam || "",
-    subnotes: section.subnotes || "",
+    autoSubnotes: section.autoSubnotes || "",
+    manualSubnotes: section.manualSubnotes || "",
   };
 }
 
@@ -185,7 +189,8 @@ export default function ExerciseEditPage() {
     for (const [label, raw] of [
       ["Lyrics", sectionDraft.lyrics],
       ["Gamakam", sectionDraft.gamakam],
-      ["Subnotes", sectionDraft.subnotes],
+      ["Auto Subnotes", sectionDraft.autoSubnotes],
+      ["Manual Subnotes", sectionDraft.manualSubnotes],
     ]) {
       const count = splitSpaceTokens(raw).length;
       if (count > noteCount) {
@@ -223,13 +228,24 @@ export default function ExerciseEditPage() {
   const commitEditingCell = (cell = editingCell) => {
     if (!cell || !sectionDraft) return;
     const { rowKey, colIdx, value } = cell;
-    const updatedField = updateAlignedSectionToken({
-      rawValue: sectionDraft[rowKey],
-      noteCount: sectionAlignment.notes.length,
-      colIdx,
-      nextToken: value,
-      allowEmpty: rowKey !== "notes",
-    });
+    if (rowKey === "autoSubnotes") {
+      setEditingCell(null);
+      return;
+    }
+    const updatedField = rowKey === "manualSubnotes"
+      ? updateManualSubnotesToken({
+        rawManualSubnotes: sectionDraft.manualSubnotes,
+        noteCount: sectionAlignment.notes.length,
+        colIdx,
+        nextToken: value,
+      })
+      : updateAlignedSectionToken({
+        rawValue: sectionDraft[rowKey],
+        noteCount: sectionAlignment.notes.length,
+        colIdx,
+        nextToken: value,
+        allowEmpty: rowKey !== "notes",
+      });
     setSectionDraft((prev) => (prev ? { ...prev, [rowKey]: updatedField } : prev));
     setEditingCell(null);
   };
@@ -280,7 +296,8 @@ export default function ExerciseEditPage() {
           notes: exerciseDraft.notes,
           lyrics: exerciseDraft.lyrics,
           gamakam: exerciseDraft.gamakam,
-          subnotes: exerciseDraft.subnotes,
+          autoSubnotes: exerciseDraft.autoSubnotes,
+          manualSubnotes: exerciseDraft.manualSubnotes,
         }),
       });
       replaceExerciseInState(data.exercise);
@@ -307,10 +324,15 @@ export default function ExerciseEditPage() {
     }
     const { subnotes, matchCount } = applyRagamSubnotePatterns({
       notes: sectionDraft.notes,
-      existingSubnotes: sectionDraft.subnotes,
+      existingSubnotes: sectionDraft.autoSubnotes,
       patterns,
     });
-    setSectionDraft((prev) => (prev ? { ...prev, subnotes } : prev));
+    const reconciledManual = reconcileManualSubnotesWithAuto({
+      notes: sectionDraft.notes,
+      autoSubnotes: subnotes,
+      manualSubnotes: sectionDraft.manualSubnotes,
+    });
+    setSectionDraft((prev) => (prev ? { ...prev, autoSubnotes: subnotes, manualSubnotes: reconciledManual } : prev));
     setEditingCell(null);
     setSectionStatus(
       matchCount > 0
@@ -339,19 +361,25 @@ export default function ExerciseEditPage() {
 
         const { subnotes, matchCount } = applyRagamSubnotePatterns({
           notes: sec.notes || "",
-          existingSubnotes: sec.subnotes || "",
+          existingSubnotes: sec.autoSubnotes || "",
           patterns,
         });
         if (matchCount <= 0) continue;
 
         totalMatches += matchCount;
-        if (subnotes !== (sec.subnotes || "")) {
+        const currentManual = sec.manualSubnotes || "";
+        const reconciledManual = reconcileManualSubnotesWithAuto({
+          notes: sec.notes || "",
+          autoSubnotes: subnotes,
+          manualSubnotes: currentManual,
+        });
+        if (subnotes !== (sec.autoSubnotes || "") || reconciledManual !== (sec.manualSubnotes || "")) {
           const data = await apiFetch(
             `/api/admin/exercises/${currentExercise.id}/sections/${sec.id}/`,
             {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ subnotes }),
+              body: JSON.stringify({ autoSubnotes: subnotes, manualSubnotes: reconciledManual }),
             },
           );
           latestExercise = data.exercise;
@@ -400,7 +428,12 @@ export default function ExerciseEditPage() {
             notes: sectionAlignment.notes.join(" "),
             lyrics: sectionAlignment.lyrics.join(" "),
             gamakam: sectionAlignment.gamakam.join(" "),
-            subnotes: sectionAlignment.subnotes.join(" "),
+            autoSubnotes: sectionDraft.autoSubnotes.trim()
+              ? sectionAlignment.autoSubnotes.join(" ")
+              : "",
+            manualSubnotes: sectionDraft.manualSubnotes.trim()
+              ? sectionAlignment.manualSubnotes.join(" ")
+              : "",
           }),
         },
       );
@@ -706,7 +739,7 @@ export default function ExerciseEditPage() {
                         gap: "0.5rem",
                       }}
                     >
-                      <span>Subnotes</span>
+                      <span>Auto Subnotes (Read-only)</span>
                       <button
                         type="button"
                         className="secondary-btn"
@@ -723,10 +756,26 @@ export default function ExerciseEditPage() {
                       </button>
                     </div>
                     <textarea
-                      aria-label="Subnotes"
+                      aria-label="Auto Subnotes"
                       rows={2}
-                      value={sectionDraft.subnotes}
-                      onChange={(e) => setSectionDraft({ ...sectionDraft, subnotes: e.target.value })}
+                      readOnly
+                      value={sectionDraft.autoSubnotes}
+                      placeholder="Calculated from Ragam subnote patterns"
+                      style={{ ...monoTextareaStyle, background: "#f8fafc", color: "#475569" }}
+                    />
+                  </div>
+
+                  <div style={fieldLabelStyle}>
+                    <span>Manual Subnotes</span>
+                    <span style={{ fontSize: "0.8rem", color: "#475569", fontWeight: 400 }}>
+                      Use <code>.</code> to use Auto Subnotes, <code>-</code> to disable subnotes for that note, or enter custom subnotes.
+                    </span>
+                    <textarea
+                      aria-label="Manual Subnotes"
+                      rows={2}
+                      value={sectionDraft.manualSubnotes}
+                      placeholder="Leave empty to use Auto Subnotes, or enter overrides (e.g. Sx1,Rx1 . -)"
+                      onChange={(e) => setSectionDraft({ ...sectionDraft, manualSubnotes: e.target.value })}
                       style={monoTextareaStyle}
                     />
                   </div>
@@ -788,7 +837,8 @@ export default function ExerciseEditPage() {
                             { key: "notes", label: "Notes", values: sectionAlignment.notes },
                             { key: "lyrics", label: "Lyrics", values: sectionAlignment.lyrics },
                             { key: "gamakam", label: "Gamakam", values: sectionAlignment.gamakam },
-                            { key: "subnotes", label: "Subnotes", values: sectionAlignment.subnotes },
+                            { key: "autoSubnotes", label: "Auto Subnotes", values: sectionAlignment.autoSubnotes, readOnly: true },
+                            { key: "manualSubnotes", label: "Manual Subnotes", values: sectionAlignment.manualSubnotes },
                           ].map((row) => (
                             <tr key={row.key}>
                               <th
@@ -811,12 +861,12 @@ export default function ExerciseEditPage() {
                               {sectionAlignment.notes.map((_, colIdx) => {
                                 const cellText = row.values.length ? row.values[colIdx] : "";
                                 const isEditing =
-                                  editingCell?.rowKey === row.key && editingCell?.colIdx === colIdx;
+                                  !row.readOnly && editingCell?.rowKey === row.key && editingCell?.colIdx === colIdx;
                                 return (
                                   <td
                                     key={colIdx}
                                     onClick={() => {
-                                      if (!isEditing) {
+                                      if (!row.readOnly && !isEditing) {
                                         setEditingCell({
                                           rowKey: row.key,
                                           colIdx,
@@ -824,7 +874,11 @@ export default function ExerciseEditPage() {
                                         });
                                       }
                                     }}
-                                    title={`Click to edit ${row.label} column ${colIdx + 1}`}
+                                    title={
+                                      row.readOnly
+                                        ? `${row.label} (read-only)`
+                                        : `Click to edit ${row.label} column ${colIdx + 1}`
+                                    }
                                     style={{
                                       padding: isEditing ? "0.2rem 0.25rem" : "0.4rem 0.55rem",
                                       textAlign: "center",
@@ -1120,12 +1174,27 @@ export default function ExerciseEditPage() {
                   </label>
 
                   <label style={fieldLabelStyle}>
-                    <span>Subnotes</span>
+                    <span>Auto Subnotes (Read-only)</span>
                     <textarea
                       rows={2}
-                      value={exerciseDraft.subnotes}
+                      readOnly
+                      value={exerciseDraft.autoSubnotes}
+                      placeholder="Calculated from Ragam subnote patterns"
+                      style={{ ...monoTextareaStyle, background: "#f8fafc", color: "#475569" }}
+                    />
+                  </label>
+
+                  <label style={fieldLabelStyle}>
+                    <span>Manual Subnotes</span>
+                    <span style={{ fontSize: "0.78rem", color: "#475569", fontWeight: 400 }}>
+                      <code>.</code> = use Auto Subnotes, <code>-</code> = disable subnotes
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={exerciseDraft.manualSubnotes}
+                      placeholder="Leave empty to use Auto Subnotes, or enter overrides"
                       onChange={(e) =>
-                        setExerciseDraft({ ...exerciseDraft, subnotes: e.target.value })
+                        setExerciseDraft({ ...exerciseDraft, manualSubnotes: e.target.value })
                       }
                       style={monoTextareaStyle}
                     />
