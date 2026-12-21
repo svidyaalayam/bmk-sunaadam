@@ -20,12 +20,19 @@ function parseSpanAttr(attrString, name) {
   return Number.isFinite(parsed) && parsed > 1 ? parsed : 1;
 }
 
+function resolveUnderlineDepth(rawToken, forceUnderlined = 0) {
+  const token = String(rawToken || "");
+  const markerCount = (token.match(/<<U>>|\[\[U\]\]/g) || []).length;
+  const forcedDepth = forceUnderlined === true ? 1 : Number(forceUnderlined) || 0;
+  return Math.max(markerCount, forcedDepth);
+}
+
 export function cleanNoteToken(rawToken, forceUnderlined = false) {
   let token = String(rawToken || "");
-  let isUnderlined = Boolean(forceUnderlined);
+  const underlineDepth = resolveUnderlineDepth(token, forceUnderlined);
+  const isUnderlined = underlineDepth > 0;
 
   if (token.includes("<<U>>") || token.includes("[[U]]")) {
-    isUnderlined = true;
     token = token.replace(/<<U>>|\[\[U\]\]/g, "");
   }
 
@@ -40,8 +47,10 @@ export function cleanNoteToken(rawToken, forceUnderlined = false) {
   // Prefix apostrophe/quote (e.g., ‘N or 'N) -> N-
   token = token.replace(/['’‘]([srgmpdnSRGMPDN])/g, "$1-");
 
-  // Append '_' to underlined tokens
-  if (isUnderlined && token) {
+  // Append '*_' for double-underlined or '_' for single-underlined tokens
+  if (underlineDepth >= 2 && token) {
+    token = `${token}*_`;
+  } else if (isUnderlined && token) {
     token = `${token}_`;
   }
 
@@ -50,26 +59,76 @@ export function cleanNoteToken(rawToken, forceUnderlined = false) {
 
 export function expandCleanNoteTokens(rawToken, forceUnderlined = false) {
   const token = String(rawToken || "");
-  const isUnderlined = Boolean(forceUnderlined) || token.includes("<<U>>") || token.includes("[[U]]");
+  const underlineDepth = resolveUnderlineDepth(token, forceUnderlined);
+  const isUnderlined = underlineDepth > 0;
   if (!isUnderlined) {
-    const cleaned = cleanNoteToken(token, false);
+    const cleaned = cleanNoteToken(token, 0);
     return cleaned ? [cleaned] : [];
   }
 
+  const suffix = underlineDepth >= 2 ? "*_" : "_";
   const stripped = token.replace(/<<U>>|\[\[U\]\]/g, "");
   const parts = stripped.match(/[‘'][srgmpdnSRGMPDN]\d?|[srgmpdnSRGMPDN]\d?[’']?|,/g);
   if (!parts || !parts.length) {
-    const cleaned = cleanNoteToken(token, true);
+    const cleaned = cleanNoteToken(token, underlineDepth);
     return cleaned ? [cleaned] : [];
   }
 
   return parts.map((part) => {
-    if (part === ",") return ";_";
+    if (part === ",") return `;${suffix}`;
     const withOctave = part
       .replace(/^['‘]([srgmpdnSRGMPDN]\d?)$/, "$1-")
       .replace(/^([srgmpdnSRGMPDN]\d?)[’']$/, "$1+");
-    return `${withOctave}_`;
+    return `${withOctave}${suffix}`;
   });
+}
+
+function isSingleUnderscoreNote(token) {
+  return (
+    typeof token === "string"
+    && token.endsWith("_")
+    && !token.endsWith("__")
+    && !token.endsWith("*_")
+    && token !== ";_"
+  );
+}
+
+export function normalizeImportedNotesAndLyrics(noteTokens, lyricTokens = null) {
+  const notes = [];
+  const lyrics = Array.isArray(lyricTokens) ? [] : null;
+  const sourceNotes = Array.isArray(noteTokens) ? noteTokens : [];
+
+  for (let i = 0; i < sourceNotes.length; i += 1) {
+    const token = sourceNotes[i];
+    const nextToken = sourceNotes[i + 1];
+
+    if (isSingleUnderscoreNote(token) && nextToken === ";_") {
+      notes.push(token.slice(0, -1));
+      if (lyrics) {
+        const l1 = lyricTokens[i] ?? "-";
+        const l2 = lyricTokens[i + 1] ?? "-";
+        lyrics.push(l1 !== "-" && l1 !== "" ? l1 : l2);
+      }
+      i += 1;
+      continue;
+    }
+
+    if (token === ";_") {
+      notes.push(";*");
+    } else if (typeof token === "string" && token.endsWith("__")) {
+      notes.push(`${token.slice(0, -2)}*_`);
+    } else if (isSingleUnderscoreNote(token)) {
+      notes.push(`${token.slice(0, -1)}*`);
+    } else {
+      notes.push(token);
+    }
+
+    if (lyrics) {
+      lyrics.push(lyricTokens[i] ?? "-");
+    }
+  }
+
+  return { notes, lyrics };
 }
 
 function splitWhitespaceTokens(text) {
@@ -81,16 +140,16 @@ function extractTokensWithMask(textSlice, maskSlice) {
   for (const match of String(textSlice || "").matchAll(/\S+/g)) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
-    let isUnderlined = false;
+    let underlineDepth = 0;
     if (Array.isArray(maskSlice)) {
       for (let k = start; k < end; k += 1) {
-        if (maskSlice[k]) {
-          isUnderlined = true;
-          break;
+        const depth = Number(maskSlice[k] || 0);
+        if (depth > underlineDepth) {
+          underlineDepth = depth;
         }
       }
     }
-    tokens.push(...expandCleanNoteTokens(match[0], isUnderlined));
+    tokens.push(...expandCleanNoteTokens(match[0], underlineDepth));
   }
   return tokens;
 }
@@ -110,25 +169,24 @@ function extractDomCellTextAndMask(cell) {
   let plainText = "";
   const underlinedMask = [];
 
-  const walk = (node, inheritedUnderline) => {
+  const walk = (node, inheritedDepth) => {
     if (node.nodeType === 3 /* Node.TEXT_NODE */) {
       const text = (node.nodeValue || "").replace(/\u00a0/g, " ");
       plainText += text;
       for (let i = 0; i < text.length; i += 1) {
-        underlinedMask.push(inheritedUnderline);
+        underlinedMask.push(inheritedDepth);
       }
       return;
     }
     if (node.nodeType !== 1 /* Node.ELEMENT_NODE */) return;
-    const isUnderlined = inheritedUnderline
-      || node.tagName === "U"
-      || hasUnderlineStyle(node.getAttribute("style"));
+    const added = (node.tagName === "U" || hasUnderlineStyle(node.getAttribute("style"))) ? 1 : 0;
+    const nextDepth = inheritedDepth + added;
     for (const child of Array.from(node.childNodes || [])) {
-      walk(child, isUnderlined);
+      walk(child, nextDepth);
     }
   };
 
-  walk(cell, false);
+  walk(cell, 0);
   return { plainText, underlinedMask };
 }
 
@@ -142,10 +200,10 @@ function extractFallbackCellTextAndMask(innerHtml) {
   while ((match = tokenRegex.exec(String(innerHtml || ""))) !== null) {
     if (match[4] !== undefined) {
       const text = decodeHtmlEntities(match[4]);
-      const isUnderlined = tagStack.some(Boolean);
+      const underlineDepth = tagStack.reduce((sum, val) => sum + val, 0);
       plainText += text;
       for (let i = 0; i < text.length; i += 1) {
-        underlinedMask.push(isUnderlined);
+        underlinedMask.push(underlineDepth);
       }
     } else {
       const isClosing = match[1] === "/";
@@ -157,7 +215,7 @@ function extractFallbackCellTextAndMask(innerHtml) {
       } else {
         const styleMatch = attrs.match(/style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
         const style = styleMatch ? (styleMatch[1] || styleMatch[2] || "") : "";
-        tagStack.push(tagName === "u" || hasUnderlineStyle(style));
+        tagStack.push((tagName === "u" || hasUnderlineStyle(style)) ? 1 : 0);
       }
     }
   }
@@ -293,7 +351,7 @@ function alignNoteAndLyricCells(noteCells, lyricCells) {
     }
   }
 
-  return { sheetNoteRow, sheetLyricRow };
+  return normalizeImportedNotesAndLyrics(sheetNoteRow, sheetLyricRow);
 }
 
 export function parseHtmlTableRows(htmlString = "") {
@@ -329,9 +387,10 @@ export function parseHtmlTableRows(htmlString = "") {
 
   const flushPendingNoteRows = () => {
     for (const noteCells of pendingNoteRows) {
-      const noteTokens = noteCells.flatMap((cell) =>
+      const rawNoteTokens = noteCells.flatMap((cell) =>
         extractTokensWithMask(cell.plainText, cell.underlinedMask),
       );
+      const { notes: noteTokens } = normalizeImportedNotesAndLyrics(rawNoteTokens);
       outputRows.push(buildRowObject(outputRows.length, "notes", noteTokens));
     }
     pendingNoteRows = [];
@@ -360,7 +419,10 @@ export function parseHtmlTableRows(htmlString = "") {
       const lyricCells = cells.map((cell) => cell.plainText);
       if (pendingNoteRows.length) {
         for (const noteCells of pendingNoteRows) {
-          const { sheetNoteRow, sheetLyricRow } = alignNoteAndLyricCells(noteCells, lyricCells);
+          const { notes: sheetNoteRow, lyrics: sheetLyricRow } = alignNoteAndLyricCells(
+            noteCells,
+            lyricCells,
+          );
           outputRows.push(buildRowObject(outputRows.length, "notes", sheetNoteRow));
           outputRows.push(buildRowObject(outputRows.length, "lyrics", sheetLyricRow));
         }

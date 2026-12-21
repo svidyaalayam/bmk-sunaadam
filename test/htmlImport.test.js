@@ -4,6 +4,7 @@ import {
   cleanNoteToken,
   expandCleanNoteTokens,
   formatSelectedRowText,
+  normalizeImportedNotesAndLyrics,
   parseHtmlTableRows,
 } from "../src/htmlImport.js";
 
@@ -60,19 +61,19 @@ test("parseHtmlTableRows splits notes and aligned lyrics into individual columns
   assert.equal(rows[0].cells.length, 1);
   assert.equal(rows[0].cells[0].text, "reethigowLam - S G2 R2 G2 M1 N2 N2 S’");
 
-  // Row 1: Notes split into individual columns with S’ -> S+, ‘N -> N-, , -> ;, underlined M,PM -> M_ ;_ P_ M_
+  // Row 1: Notes split into individual columns with M_ ;_ -> M, P_ -> P*, M_ -> M*
   assert.equal(rows[1].kind, "notes");
   assert.equal(
     formatSelectedRowText(rows[1]),
-    "P ; ; ; M G M_ ;_ P_ M_ G R S ; S N- P- ; N- ; S ; R ; G R S+ ; ; S",
+    "P ; ; ; M G M P* M* G R S ; S N- P- ; N- ; S ; R ; G R S+ ; ; S",
   );
 
-  // Row 2: Lyrics aligned 1-to-1 with each note column (dhAm -> dhAm - - - across M_ ;_ P_ M_)
+  // Row 2: Lyrics aligned 1-to-1 with normalized notes (dhAm -> dhAm - - across M P* M*)
   assert.equal(rows[2].kind, "lyrics");
   assert.equal(rows[2].cells.length, rows[1].cells.length);
   assert.equal(
     formatSelectedRowText(rows[2]),
-    "shA - - - ra - dhAm - - - - - bA - pA - - - - - la - ya - mAm - sa - dha -",
+    "shA - - - ra - dhAm - - - - bA - pA - - - - - la - ya - mAm - sa - dha -",
   );
 
   // Explicit check for M,PM underlined with full Google Docs span style and lyric dhAm
@@ -85,11 +86,36 @@ test("parseHtmlTableRows splits notes and aligned lyrics into individual columns
   const mpmParsed = parseHtmlTableRows(mpmHtml);
   assert.deepEqual(
     mpmParsed.rows[0].cells.map((c) => c.text),
-    ["P", ";", ";", ";", "M", "G", "M_", ";_", "P_", "M_", "G", "R", "S", ";"],
+    ["P", ";", ";", ";", "M", "G", "M", "P*", "M*", "G", "R", "S", ";"],
   );
   assert.deepEqual(
     mpmParsed.rows[1].cells.map((c) => c.text),
-    ["shA", "-", "-", "-", "ra", "-", "dhAm", "-", "-", "-", "-", "bA", "-", "-"],
+    ["shA", "-", "-", "-", "ra", "-", "dhAm", "-", "-", "-", "-", "bA", "-"],
+  );
+});
+
+test("normalizeImportedNotesAndLyrics converts underscore pairs, orphan ;_, single _, and double __", () => {
+  const res = normalizeImportedNotesAndLyrics(
+    ["S_", ";_", "R_", ";_", ";_", "G_", "P__", "D+_"],
+    ["sa", "-", "ri", "-", "-", "ga", "pa", "da"],
+  );
+  assert.deepEqual(res.notes, ["S", "R", ";*", "G*", "P*_", "D+*"]);
+  assert.deepEqual(res.lyrics, ["sa", "ri", "-", "ga", "pa", "da"]);
+
+  const doubleHtml = `
+    <table>
+      <tr><td><u><span style="text-decoration: underline;">S</span></u>&nbsp;&nbsp;<u>G</u></td></tr>
+      <tr><td><span style="color: red;">sa ga</span></td></tr>
+    </table>
+  `;
+  const parsedDouble = parseHtmlTableRows(doubleHtml);
+  assert.deepEqual(
+    parsedDouble.rows[0].cells.map((c) => c.text),
+    ["S*_", "G*"],
+  );
+  assert.deepEqual(
+    parsedDouble.rows[1].cells.map((c) => c.text),
+    ["sa", "ga"],
   );
 });
 
