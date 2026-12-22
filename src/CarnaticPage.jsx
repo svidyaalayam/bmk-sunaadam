@@ -5,6 +5,7 @@ import {
   buildTableSchedule,
   buildSectionRows,
   buildTalamRows,
+  buildDefaultRagamPlayback,
   alignLyricsToTalamRows,
   alignLyricsToNotes,
   DEFAULT_EXERCISES,
@@ -771,12 +772,21 @@ export default function CarnaticPage() {
     ? sessions.find((session) => String(session.id) === String(currentSession.parentId))
     : null;
   const allowRagamChange = Boolean(
-    currentSession?.allowRagamChange ??
-    currentSession?.allow_ragam_change ??
-    parentSession?.allowRagamChange ??
-    parentSession?.allow_ragam_change ??
-    currentExercise?.allowRagamChange ??
-    false
+    currentExercise?.allowRagamChange
+      || currentSession?.allowRagamChange
+      || currentSession?.allow_ragam_change
+      || parentSession?.allowRagamChange
+      || parentSession?.allow_ragam_change
+  );
+  const defaultRagamPlayback = useMemo(
+    () => (
+      !allowRagamChange
+        && currentExercise?.ragamId
+        && String(selectedRagam?.id) === String(currentExercise.ragamId)
+        ? buildDefaultRagamPlayback(selectedRagam)
+        : { sections: [], sequence: [] }
+    ),
+    [allowRagamChange, currentExercise?.ragamId, selectedRagam],
   );
   const exerciseSections = useMemo(
     () => getExerciseSections(currentExercise, selectedRagam),
@@ -861,36 +871,38 @@ export default function CarnaticPage() {
       : exerciseSections;
   const playbackSchedule = isRecordingReplay
     ? recordingSettings.playbackSchedule
-    : buildTableSchedule(
-      exerciseSections,
-      selectedBeats,
+    : buildExerciseScheduleWithRagamPlayback({
+      ragamPlayback: defaultRagamPlayback,
+      sections: exerciseSections,
+      beats: selectedBeats,
       visibleTables,
-      activePlaybackBpm,
+      bpm: activePlaybackBpm,
       playbackSequence,
       cyclesPerRow,
-      true,
+      expandRepeats: true,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
-      loopPhaseState,
-      true,
-    );
+      initialPhaseState: loopPhaseState,
+      showActualGapMarkers: true,
+    });
   const displaySchedule = isRecordingReplay
     ? recordingSettings.displaySchedule
-    : buildTableSchedule(
-      exerciseSections,
-      selectedBeats,
+    : buildExerciseScheduleWithRagamPlayback({
+      ragamPlayback: defaultRagamPlayback,
+      sections: exerciseSections,
+      beats: selectedBeats,
       visibleTables,
-      activePlaybackBpm,
+      bpm: activePlaybackBpm,
       playbackSequence,
       cyclesPerRow,
-      false,
+      expandRepeats: false,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
-      loopPhaseState,
-      false,
-    );
+      initialPhaseState: loopPhaseState,
+      showActualGapMarkers: false,
+    });
   const totalDuration = isRecordingReplay
     ? recordingSettings.totalDuration
     : playbackSchedule.reduce((total, table) => total + table.duration, 0);
@@ -1334,32 +1346,34 @@ export default function CarnaticPage() {
       return;
     }
     const exerciseId = String(currentExercise.id);
-    const capturePlaybackSchedule = buildTableSchedule(
-      exerciseSections,
-      selectedBeats,
+    const capturePlaybackSchedule = buildExerciseScheduleWithRagamPlayback({
+      ragamPlayback: defaultRagamPlayback,
+      sections: exerciseSections,
+      beats: selectedBeats,
       visibleTables,
       bpm,
       playbackSequence,
       cyclesPerRow,
-      true,
+      expandRepeats: true,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
-      {},
-      true,
-    );
-    const captureDisplaySchedule = buildTableSchedule(
-      exerciseSections,
-      selectedBeats,
+      initialPhaseState: {},
+      showActualGapMarkers: true,
+    });
+    const captureDisplaySchedule = buildExerciseScheduleWithRagamPlayback({
+      ragamPlayback: defaultRagamPlayback,
+      sections: exerciseSections,
+      beats: selectedBeats,
       visibleTables,
       bpm,
       playbackSequence,
       cyclesPerRow,
-      false,
+      expandRepeats: false,
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
-    );
+    });
     const captureSettings = {
       bpm,
       shruthi,
@@ -4353,6 +4367,7 @@ export default function CarnaticPage() {
               beatGroups={activeBeatGroups}
               beatNumbers={activeBeatNumbers}
               playbackTime={playbackTime}
+              isPlaybackActive={playbackState === "playing"}
               bpm={activePlaybackBpm}
               controlsDisabled={microphoneStarting || microphoneRecording}
               onToggleExclude={toggleExcludePart}
@@ -4620,6 +4635,85 @@ function getExerciseSections(exercise, selectedRagam = null) {
   }];
 }
 
+function buildExerciseScheduleWithRagamPlayback({
+  ragamPlayback,
+  sections,
+  beats,
+  visibleTables,
+  bpm,
+  playbackSequence,
+  cyclesPerRow,
+  expandRepeats,
+  repeatToCompleteTalam,
+  completeTalamWithEmptyNotes,
+  excludedPartKeys = [],
+  initialPhaseState = {},
+  showActualGapMarkers = false,
+}) {
+  const defaultSchedule = ragamPlayback?.sequence?.length
+    ? buildTableSchedule(
+      ragamPlayback.sections,
+      beats,
+      visibleTables,
+      bpm,
+      ragamPlayback.sequence,
+      cyclesPerRow,
+      expandRepeats,
+      repeatToCompleteTalam,
+      completeTalamWithEmptyNotes,
+      excludedPartKeys,
+      initialPhaseState,
+      showActualGapMarkers,
+    )
+    : [];
+  const exercisePhaseState = defaultSchedule.length
+    ? getTalamPhaseAfterSchedule(
+      defaultSchedule,
+      beats,
+      Boolean(playbackSequence?.length),
+      initialPhaseState,
+    )
+    : initialPhaseState;
+  const exerciseSchedule = buildTableSchedule(
+    sections,
+    beats,
+    visibleTables,
+    bpm,
+    playbackSequence,
+    cyclesPerRow,
+    expandRepeats,
+    repeatToCompleteTalam,
+    completeTalamWithEmptyNotes,
+    excludedPartKeys,
+    exercisePhaseState,
+    showActualGapMarkers,
+  );
+  const defaultScheduleEnd = defaultSchedule.reduce((end, table) => (
+    table.isExcluded
+      ? end
+      : Math.max(
+        end,
+        table.tableStartTime
+          + table.duration
+          + table.repeatDuration * Math.max(0, table.repeatCount - 1),
+      )
+  ), 0);
+
+  const visibleDefaultSchedule =
+    !expandRepeats && defaultSchedule.length > 1
+      ? [defaultSchedule[0]]
+      : defaultSchedule;
+
+  return [
+    ...visibleDefaultSchedule,
+    ...exerciseSchedule.map((table) => ({
+      ...table,
+      tableStartTime: table.tableStartTime + defaultScheduleEnd,
+      talamStartTime: table.talamStartTime + defaultScheduleEnd,
+    })),
+  ];
+}
+
 function Exercise({
   exercise,
   sections,
@@ -4630,6 +4724,7 @@ function Exercise({
   beatGroups,
   beatNumbers,
   playbackTime,
+  isPlaybackActive = false,
   bpm,
   controlsDisabled,
   onToggleExclude,
@@ -4665,9 +4760,20 @@ function Exercise({
     previousSectionKey = table.sectionKey;
     const playbackPasses = playbackPassSchedule.filter((pass) => (
       String(pass.partKey) === String(table.partKey)
-      && String(pass.sectionIndex) === String(table.sectionIndex)
-      && Number(pass.notesPerBeat) === Number(table.notesPerBeat)
+      && (table.isDefaultRagamPart || (
+        String(pass.sectionIndex) === String(table.sectionIndex)
+        && Number(pass.notesPerBeat) === Number(table.notesPerBeat)
+      ))
     ));
+    const activeDefaultPass = isPlaybackActive && table.isDefaultRagamPart && !table.isExcluded
+      ? playbackPasses.find((pass) => (
+        playbackTime >= pass.tableStartTime
+        && playbackTime < pass.tableStartTime + pass.duration
+      ))
+      : null;
+    const textAboveTable = table.isDefaultRagamPart
+      ? (activeDefaultPass ? `Playing in ${activeDefaultPass.bpm} BPM speed` : "")
+      : table.textAboveTable;
     const noteFeedback = new Map();
     for (const result of performanceReport?.notes || []) {
       if (
@@ -4683,9 +4789,9 @@ function Exercise({
     return (
       <Fragment key={`${table.sectionIndex}-${table.notesPerBeat}-${index}`}>
         {sectionHeading}
-        {table.textAboveTable?.trim() && (
+        {textAboveTable?.trim() && (
           <p className="playback-part-text playback-part-text--above">
-            {table.textAboveTable}
+            {textAboveTable}
           </p>
         )}
         {hasMultiNoTalamSections ? (
@@ -4704,7 +4810,7 @@ function Exercise({
               beatNumbers={beatNumbers}
               notesPerBeat={table.notesPerBeat}
               playbackTime={playbackTime}
-              bpm={bpm}
+              bpm={table.bpm || bpm}
               controlsDisabled={controlsDisabled}
               tableStartTime={table.tableStartTime}
               tableDuration={table.duration}
@@ -4747,7 +4853,7 @@ function Exercise({
             beatNumbers={beatNumbers}
             notesPerBeat={table.notesPerBeat}
             playbackTime={playbackTime}
-            bpm={bpm}
+            bpm={table.bpm || bpm}
             controlsDisabled={controlsDisabled}
             tableStartTime={table.tableStartTime}
             tableDuration={table.duration}
@@ -4764,6 +4870,7 @@ function Exercise({
             playbackPasses={playbackPasses}
             isExcluded={table.isExcluded}
             partKey={table.partKey}
+            showHeaderActions={true}
             onToggleExclude={onToggleExclude}
             onPlayTableOnly={onPlayTableOnly}
             noteFeedback={noteFeedback}
@@ -5380,6 +5487,7 @@ function NoteTable({
   beatNumbers,
   notesPerBeat,
   playbackTime,
+  isPlaybackActive = false,
   bpm,
   controlsDisabled,
   tableStartTime,
@@ -5510,7 +5618,8 @@ function NoteTable({
     : [];
   const activeCellRef = useRef(null);
   const tableScrollRef = useRef(null);
-  const secondsPerBeat = 60 / bpm;
+  const effectiveBpm = activePlaybackPass?.bpm || bpm;
+  const secondsPerBeat = 60 / effectiveBpm;
   const repeatedDuration = tableDuration + repeatDuration * (repeatCount - 1);
   const tableIsActive =
     !isExcluded &&

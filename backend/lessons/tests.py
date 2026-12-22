@@ -455,6 +455,31 @@ class MusicClassAndHomeworkApiTests(TestCase):
         self.assertEqual(exercise["composerName"], "")
         self.assertIsNone(exercise["defaultBpm"])
 
+    def test_curriculum_ragams_include_tempo_specific_scale_subnotes(self):
+        melakarta = Melakarta.objects.create(
+            number=2,
+            name="Ratnangi",
+            swara_intervals={"S": 0, "R": 1, "G": 2, "M": 5, "P": 7, "D": 8, "N": 10},
+        )
+        Ragam.objects.create(
+            name="Tempo Subnote Ragam",
+            melakarta=melakarta,
+            arohanam_subnotes_40_bpm="Sx2 .",
+            avarohanam_subnotes_160_bpm=". Sx3",
+        )
+        self.client.force_login(self.teacher)
+
+        response = self.client.get("/api/curriculum/")
+
+        self.assertEqual(response.status_code, 200)
+        ragam = next(
+            item for item in response.json()["ragams"]
+            if item["name"] == "Tempo Subnote Ragam"
+        )
+        self.assertEqual(ragam["arohanamSubnotes40Bpm"], "Sx2 .")
+        self.assertEqual(ragam["avarohanamSubnotes160Bpm"], ". Sx3")
+        self.assertEqual(ragam["arohanamSubnotes80Bpm"], "")
+
     def test_curriculum_includes_section_ragam_for_ragamalika_exercises(self):
         from .admin import _exercise_to_export_dict, _import_exercise_from_dict
 

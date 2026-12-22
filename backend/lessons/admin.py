@@ -317,6 +317,21 @@ class RagamAdmin(admin.ModelAdmin):
     search_fields = ("name", "description", "melakarta__name")
     autocomplete_fields = ("melakarta",)
     inlines = (RagamSubnotePatternInline,)
+    fields = (
+        "name",
+        "melakarta",
+        "arohanam",
+        "avarohanam",
+        "arohanam_subnotes_40_bpm",
+        "arohanam_subnotes_80_bpm",
+        "arohanam_subnotes_120_bpm",
+        "arohanam_subnotes_160_bpm",
+        "avarohanam_subnotes_40_bpm",
+        "avarohanam_subnotes_80_bpm",
+        "avarohanam_subnotes_120_bpm",
+        "avarohanam_subnotes_160_bpm",
+        "description",
+    )
     ordering = ("melakarta__number", "name")
 
 

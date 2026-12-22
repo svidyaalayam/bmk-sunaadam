@@ -154,6 +154,14 @@ class Ragam(models.Model):
     melakarta = models.ForeignKey(Melakarta, related_name="ragams", on_delete=models.PROTECT)
     arohanam = models.TextField(default="S R G M P D N S+")
     avarohanam = models.TextField(default="S+ N D P M G R S")
+    arohanam_subnotes_40_bpm = models.TextField(blank=True, default="")
+    arohanam_subnotes_80_bpm = models.TextField(blank=True, default="")
+    arohanam_subnotes_120_bpm = models.TextField(blank=True, default="")
+    arohanam_subnotes_160_bpm = models.TextField(blank=True, default="")
+    avarohanam_subnotes_40_bpm = models.TextField(blank=True, default="")
+    avarohanam_subnotes_80_bpm = models.TextField(blank=True, default="")
+    avarohanam_subnotes_120_bpm = models.TextField(blank=True, default="")
+    avarohanam_subnotes_160_bpm = models.TextField(blank=True, default="")
     description = models.TextField(blank=True, default="")
 
     class Meta:
@@ -177,6 +185,14 @@ class Ragam(models.Model):
             "isMelakarta": self.is_melakarta(),
             "arohanam": self.arohanam,
             "avarohanam": self.avarohanam,
+            "arohanamSubnotes40Bpm": self.arohanam_subnotes_40_bpm,
+            "arohanamSubnotes80Bpm": self.arohanam_subnotes_80_bpm,
+            "arohanamSubnotes120Bpm": self.arohanam_subnotes_120_bpm,
+            "arohanamSubnotes160Bpm": self.arohanam_subnotes_160_bpm,
+            "avarohanamSubnotes40Bpm": self.avarohanam_subnotes_40_bpm,
+            "avarohanamSubnotes80Bpm": self.avarohanam_subnotes_80_bpm,
+            "avarohanamSubnotes120Bpm": self.avarohanam_subnotes_120_bpm,
+            "avarohanamSubnotes160Bpm": self.avarohanam_subnotes_160_bpm,
             "description": self.description,
             "swaraIntervals": self.melakarta.swara_intervals,
             "subnotePatterns": [pattern.as_dict() for pattern in self.subnote_patterns.all()],

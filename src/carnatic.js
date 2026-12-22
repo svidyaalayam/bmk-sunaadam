@@ -166,6 +166,61 @@ export function resolveEffectiveSubnotes({
   });
 }
 
+const DEFAULT_RAGAM_BPM_VALUES = [40, 80, 120, 160];
+const DEFAULT_RAGAM_PLAYBACK_PART_KEY = "default-ragam-arohanam-avarohanam";
+
+export function buildDefaultRagamPlayback(ragam) {
+  if (!ragam) return { sections: [], sequence: [] };
+  const sections = [];
+  const sequence = [];
+
+  DEFAULT_RAGAM_BPM_VALUES.forEach((bpm) => {
+    const stepSectionIds = [];
+    [
+      { key: "arohanam", title: "Arohanam", notes: ragam.arohanam },
+      { key: "avarohanam", title: "Avarohanam", notes: ragam.avarohanam },
+    ].forEach((scale) => {
+      const notes = parseCarnaticNotes(scale.notes || "");
+      if (!notes.length) return;
+      const sectionId = `${DEFAULT_RAGAM_PLAYBACK_PART_KEY}-${scale.key}-${bpm}`;
+      const manualSubnotes = ragam[`${scale.key}Subnotes${bpm}Bpm`] || "";
+      sections.push({
+        id: sectionId,
+        title: scale.title,
+        description: "",
+        ragamId: ragam.id,
+        ragamName: ragam.name,
+        noTalam: true,
+        startNotesGap: 0,
+        swaraIntervals: ragam.swaraIntervals,
+        notes,
+        lyrics: [],
+        gamakam: "",
+        gamakams: [],
+        autoSubnotesRaw: "",
+        manualSubnotesRaw: manualSubnotes,
+        subnotes: resolveEffectiveSubnotes({ notes, manualSubnotes }),
+      });
+      stepSectionIds.push(sectionId);
+    });
+    if (stepSectionIds.length) {
+      sequence.push({
+        id: `${DEFAULT_RAGAM_PLAYBACK_PART_KEY}-${bpm}-step`,
+        partKey: DEFAULT_RAGAM_PLAYBACK_PART_KEY,
+        name: `${ragam.name} — Arohanam & Avarohanam`,
+        sectionIds: stepSectionIds,
+        notesPerBeat: 1,
+        repeatCount: 1,
+        bpm,
+        textAboveTable: `Playing in ${bpm} BPM speed`,
+        isDefaultRagamPart: true,
+      });
+    }
+  });
+
+  return { sections, sequence };
+}
+
 export function reconcileManualSubnotesWithAuto({
   notes = [],
   autoSubnotes = "",
@@ -967,7 +1022,8 @@ export function buildTableSchedule(
         const repeatCount = Math.max(1, step.repeatCount || 1);
         const notesPerBeat = noTalam ? 1 : Math.max(0.5, Number(step.notesPerBeat || 1));
         const talamUnits = noTalam ? null : beats * Math.round(notesPerBeat * 4);
-        const partKey = String(step.id ?? `step-${stepIndex}`);
+        const partKey = String(step.partKey ?? step.id ?? `step-${stepIndex}`);
+        const stepBpm = Number(step.bpm) > 0 ? Number(step.bpm) : bpm;
         const repetitions = expandRepeats ? repeatCount : 1;
         const generatedEntries = [];
 
@@ -1015,6 +1071,8 @@ export function buildTableSchedule(
             audioToDisplayNoteIndices: content.audioToDisplayNoteIndices,
             sectionKey: `sequence-${step.id || stepIndex}-${expandRepeats ? repeatIndex : "display"}`,
             partKey,
+            bpm: stepBpm,
+            isDefaultRagamPart: Boolean(step.isDefaultRagamPart),
             notesPerBeat,
             repeatCount: expandRepeats ? 1 : repeatCount,
             noTalam,
@@ -1112,7 +1170,7 @@ export function buildTableSchedule(
       notes,
       noTalam ? 1 : beats,
       entry.notesPerBeat,
-      bpm,
+      entry.bpm || bpm,
       noTalam ? 1 : cyclesPerRow,
       noTalam ? false : repeatToCompleteTalam,
       noTalam ? false : completeTalamWithEmptyNotes,
@@ -1126,7 +1184,7 @@ export function buildTableSchedule(
         repeatNotes,
         noTalam ? 1 : beats,
         entry.notesPerBeat,
-        bpm,
+        entry.bpm || bpm,
         noTalam ? 1 : cyclesPerRow,
         noTalam ? false : repeatToCompleteTalam,
         noTalam ? false : completeTalamWithEmptyNotes,
@@ -1160,7 +1218,8 @@ export function buildTableSchedule(
       tableStartTime: isExcluded ? 0 : tableStartTime,
       duration,
       repeatDuration,
-      bpm,
+      bpm: entry.bpm || bpm,
+      isDefaultRagamPart: Boolean(entry.isDefaultRagamPart),
       repeatToCompleteTalam: noTalam ? false : repeatToCompleteTalam,
       completeTalamWithEmptyNotes: noTalam ? false : completeTalamWithEmptyNotes,
       talamStartTime,
