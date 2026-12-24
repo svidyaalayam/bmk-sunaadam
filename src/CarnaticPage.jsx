@@ -901,7 +901,7 @@ export default function CarnaticPage() {
       repeatToCompleteTalam,
       completeTalamWithEmptyNotes,
       excludedPartKeys,
-      initialPhaseState: loopPhaseState,
+      initialPhaseState: {},
       showActualGapMarkers: false,
     });
   const totalDuration = isRecordingReplay
@@ -4368,6 +4368,7 @@ export default function CarnaticPage() {
               beatGroups={activeBeatGroups}
               beatNumbers={activeBeatNumbers}
               playbackTime={playbackTime}
+              loopIteration={loopIteration}
               isPlaybackActive={playbackState === "playing"}
               bpm={activePlaybackBpm}
               controlsDisabled={microphoneStarting || microphoneRecording}
@@ -4729,6 +4730,7 @@ function Exercise({
   beatGroups,
   beatNumbers,
   playbackTime,
+  loopIteration = 0,
   isPlaybackActive = false,
   bpm,
   controlsDisabled,
@@ -4815,6 +4817,7 @@ function Exercise({
               beatNumbers={beatNumbers}
               notesPerBeat={table.notesPerBeat}
               playbackTime={playbackTime}
+              loopIteration={loopIteration}
               bpm={table.bpm || bpm}
               controlsDisabled={controlsDisabled}
               tableStartTime={table.tableStartTime}
@@ -4859,6 +4862,7 @@ function Exercise({
             beatNumbers={beatNumbers}
             notesPerBeat={table.notesPerBeat}
             playbackTime={playbackTime}
+            loopIteration={loopIteration}
             bpm={table.bpm || bpm}
             controlsDisabled={controlsDisabled}
             tableStartTime={table.tableStartTime}
@@ -5494,6 +5498,7 @@ function NoteTable({
   beatNumbers,
   notesPerBeat,
   playbackTime,
+  loopIteration = 0,
   isPlaybackActive = false,
   bpm,
   controlsDisabled,
@@ -5666,7 +5671,7 @@ function NoteTable({
         activePlaybackNotes,
         activePlaybackNonRepeatingNoteIndices,
         audioToDisplayNoteIndices: activeAudioToDisplayNoteIndices,
-        useOriginalDisplayTable: !swapTablePerPass && activePlaybackPassIndex > 0,
+        useOriginalDisplayTable: !swapTablePerPass && (activePlaybackPassIndex > 0 || loopIteration > 0),
       })
       : isRepeatingWithoutGap
         ? (() => {
