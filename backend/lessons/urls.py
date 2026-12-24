@@ -13,6 +13,11 @@ from .authentication import (
     csrf_token,
 )
 from .views import (
+    admin_clone_exercise,
+    admin_clone_exercise_section,
+    admin_clone_playback_part,
+    admin_create_playback_part,
+    admin_update_playback_part,
     answer_carnatic_exam_question,
     carnatic_exam_catalog,
     carnatic_exam_questions,
@@ -136,6 +141,11 @@ urlpatterns = [
         name="admin-update-exercise",
     ),
     path(
+        "admin/exercises/<int:exercise_id>/clone/",
+        admin_clone_exercise,
+        name="admin-clone-exercise",
+    ),
+    path(
         "admin/exercises/<int:exercise_id>/sections/",
         admin_create_exercise_section,
         name="admin-create-exercise-section",
@@ -144,5 +154,25 @@ urlpatterns = [
         "admin/exercises/<int:exercise_id>/sections/<int:section_id>/",
         admin_update_exercise_section,
         name="admin-update-exercise-section",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/sections/<int:section_id>/clone/",
+        admin_clone_exercise_section,
+        name="admin-clone-exercise-section",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/playback-parts/",
+        admin_create_playback_part,
+        name="admin-create-playback-part",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/playback-parts/<int:part_id>/",
+        admin_update_playback_part,
+        name="admin-update-playback-part",
+    ),
+    path(
+        "admin/exercises/<int:exercise_id>/playback-parts/<int:part_id>/clone/",
+        admin_clone_playback_part,
+        name="admin-clone-playback-part",
     ),
 ]

@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from django.contrib.auth import get_user_model, logout
+from django.core.exceptions import ValidationError
 from .authentication import _inactive_account_message, enforce_account_active
 from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q, Sum
@@ -20,6 +21,7 @@ from .models import (
     ClassHomework,
     Composer,
     Exercise,
+    ExercisePlaybackPart,
     ExerciseSection,
     HomeworkCompletion,
     Lesson,
@@ -1753,3 +1755,301 @@ def admin_update_exercise_section(request, exercise_id, section_id):
         return err
     section.save()
     return JsonResponse({"section": section.as_dict(), "exercise": section.exercise.as_dict()})
+
+
+def admin_clone_exercise(request, exercise_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    _, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    source = Exercise.objects.filter(id=exercise_id).prefetch_related(
+        "sections",
+        "playback_parts",
+    ).first()
+    if not source:
+        return JsonResponse({"error": "Exercise not found."}, status=404)
+
+    with transaction.atomic():
+        cloned = Exercise.objects.create(
+            title=f"Copy of {source.title}"[:120],
+            description=source.description,
+            notes=source.notes,
+            lyrics=source.lyrics,
+            gamakam=source.gamakam,
+            auto_subnotes=source.auto_subnotes,
+            manual_subnotes=source.manual_subnotes,
+            imported_html=source.imported_html,
+            session=source.session,
+            talam=source.talam,
+            melakarta=source.melakarta,
+            ragam=source.ragam,
+            composer=source.composer,
+            default_bpm=source.default_bpm,
+            note_duration_fixed=source.note_duration_fixed,
+            repeat_to_complete_talam=source.repeat_to_complete_talam,
+            complete_talam_with_empty_notes=source.complete_talam_with_empty_notes,
+            position=source.position + 1,
+        )
+
+        section_id_map = {}
+        for sec in source.sections.order_by("position", "id"):
+            new_sec = ExerciseSection.objects.create(
+                exercise=cloned,
+                title=sec.title,
+                description=sec.description,
+                ragam=sec.ragam,
+                no_talam=sec.no_talam,
+                start_notes_gap=sec.start_notes_gap,
+                notes=sec.notes,
+                lyrics=sec.lyrics,
+                gamakam=sec.gamakam,
+                auto_subnotes=sec.auto_subnotes,
+                manual_subnotes=sec.manual_subnotes,
+                position=sec.position,
+            )
+            section_id_map[sec.id] = new_sec.id
+
+        for part in source.playback_parts.order_by("step_number", "position", "id"):
+            mapped_section_id = section_id_map.get(part.section_id)
+            if not mapped_section_id:
+                continue
+            mapped_order = [
+                section_id_map[sid]
+                for sid in (part.section_order or [])
+                if sid in section_id_map
+            ]
+            ExercisePlaybackPart.objects.create(
+                exercise=cloned,
+                name=part.name,
+                step_number=part.step_number,
+                position=part.position,
+                section_id=mapped_section_id,
+                section_order=mapped_order,
+                notes_per_beat=part.notes_per_beat,
+                repeat_count=part.repeat_count,
+                text_above_table=part.text_above_table,
+                text_below_table=part.text_below_table,
+                allow_for_all_users=part.allow_for_all_users,
+            )
+
+    return JsonResponse({"exercise": cloned.as_dict()}, status=201)
+
+
+def admin_clone_exercise_section(request, exercise_id, section_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    _, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    source = ExerciseSection.objects.select_related("exercise").filter(
+        id=section_id,
+        exercise_id=exercise_id,
+    ).first()
+    if not source:
+        return JsonResponse({"error": "Exercise section not found."}, status=404)
+
+    exercise = source.exercise
+    with transaction.atomic():
+        ordered = list(exercise.sections.order_by("position", "id"))
+        source_index = next((idx for idx, s in enumerate(ordered) if s.id == source.id), len(ordered) - 1)
+        insert_position = source.position + 1
+
+        prev_pos = insert_position
+        for trailing in ordered[source_index + 1:]:
+            next_pos = max(trailing.position + 1, prev_pos + 1)
+            if trailing.position != next_pos:
+                trailing.position = next_pos
+                trailing.save(update_fields=["position"])
+            prev_pos = next_pos
+
+        cloned = ExerciseSection.objects.create(
+            exercise=exercise,
+            title=f"Copy of {source.title}"[:120],
+            description=source.description,
+            ragam=source.ragam,
+            no_talam=source.no_talam,
+            start_notes_gap=source.start_notes_gap,
+            notes=source.notes,
+            lyrics=source.lyrics,
+            gamakam=source.gamakam,
+            auto_subnotes=source.auto_subnotes,
+            manual_subnotes=source.manual_subnotes,
+            position=insert_position,
+        )
+
+    return JsonResponse({"section": cloned.as_dict(), "exercise": exercise.as_dict()}, status=201)
+
+
+def _apply_playback_part_payload(part, exercise, payload):
+    if "name" in payload:
+        part.name = str(payload.get("name") or "").strip()
+    if "stepNumber" in payload:
+        step_num, err = _parse_optional_int(payload.get("stepNumber"), "Step number", min_val=1)
+        if err:
+            return err
+        if step_num is None:
+            return JsonResponse({"error": "Step number is required."}, status=400)
+        part.step_number = step_num
+    if "position" in payload:
+        pos, err = _parse_optional_int(payload.get("position"), "Position", min_val=0)
+        if err:
+            return err
+        if pos is not None:
+            part.position = pos
+    if "sectionId" in payload:
+        sec_id = payload.get("sectionId")
+        section = exercise.sections.filter(id=sec_id).first() if sec_id else None
+        if not section:
+            return JsonResponse({"error": "Selected section does not belong to this exercise."}, status=400)
+        part.section = section
+    if "sectionOrder" in payload:
+        raw_order = payload.get("sectionOrder") or []
+        if not isinstance(raw_order, list):
+            return JsonResponse({"error": "sectionOrder must be a list of section IDs."}, status=400)
+        valid_ids = set(exercise.sections.values_list("id", flat=True))
+        cleaned_order = []
+        for sid in raw_order:
+            try:
+                int_id = int(sid)
+            except (TypeError, ValueError):
+                return JsonResponse({"error": "Invalid section ID in sectionOrder."}, status=400)
+            if int_id not in valid_ids:
+                return JsonResponse({"error": "All sections in sectionOrder must belong to this exercise."}, status=400)
+            cleaned_order.append(int_id)
+        part.section_order = cleaned_order
+    if "notesPerBeat" in payload:
+        raw_npb = payload.get("notesPerBeat")
+        try:
+            npb = Decimal(str(raw_npb))
+        except (InvalidOperation, TypeError, ValueError):
+            return JsonResponse({"error": "Notes per beat must be a number."}, status=400)
+        part.notes_per_beat = npb
+    if "repeatCount" in payload:
+        rep, err = _parse_optional_int(payload.get("repeatCount"), "Repeat count", min_val=1)
+        if err:
+            return err
+        if rep is None:
+            return JsonResponse({"error": "Repeat count must be at least 1."}, status=400)
+        part.repeat_count = rep
+    if "textAboveTable" in payload:
+        part.text_above_table = str(payload.get("textAboveTable") or "")
+    if "textBelowTable" in payload:
+        part.text_below_table = str(payload.get("textBelowTable") or "")
+    if "allowForAllUsers" in payload:
+        part.allow_for_all_users = bool(payload.get("allowForAllUsers"))
+
+    try:
+        part.full_clean()
+    except ValidationError as exc:
+        msg = "; ".join(
+            f"{field}: {', '.join(msgs)}" for field, msgs in exc.message_dict.items()
+        )
+        return JsonResponse({"error": msg}, status=400)
+    return None
+
+
+def admin_create_playback_part(request, exercise_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    payload, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    exercise = Exercise.objects.filter(id=exercise_id).first()
+    if not exercise:
+        return JsonResponse({"error": "Exercise not found."}, status=404)
+
+    first_section = exercise.sections.order_by("position", "id").first()
+    if not first_section and "sectionId" not in payload:
+        return JsonResponse({"error": "Add at least one section before creating a playback part."}, status=400)
+
+    next_step = (
+        exercise.playback_parts.order_by("-step_number").values_list("step_number", flat=True).first() or 0
+    ) + 1
+    part = ExercisePlaybackPart(
+        exercise=exercise,
+        step_number=next_step,
+        position=0,
+        section=first_section,
+        notes_per_beat=Decimal("1.0"),
+        repeat_count=1,
+    )
+    err = _apply_playback_part_payload(part, exercise, payload)
+    if err:
+        return err
+    part.save()
+    return JsonResponse({"playbackPart": part.as_dict(), "exercise": exercise.as_dict()}, status=201)
+
+
+def admin_update_playback_part(request, exercise_id, part_id):
+    if request.method not in {"PATCH", "PUT", "DELETE"}:
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    if request.method == "DELETE":
+        if not request.user.is_authenticated or not request.user.is_staff:
+            return JsonResponse({"error": "Admin access required."}, status=403)
+        part = ExercisePlaybackPart.objects.select_related("exercise").filter(
+            id=part_id,
+            exercise_id=exercise_id,
+        ).first()
+        if not part:
+            return JsonResponse({"error": "Playback part not found."}, status=404)
+        exercise = part.exercise
+        part.delete()
+        return JsonResponse({"exercise": exercise.as_dict()})
+
+    payload, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    part = ExercisePlaybackPart.objects.select_related("exercise").filter(
+        id=part_id,
+        exercise_id=exercise_id,
+    ).first()
+    if not part:
+        return JsonResponse({"error": "Playback part not found."}, status=404)
+
+    err = _apply_playback_part_payload(part, part.exercise, payload)
+    if err:
+        return err
+    part.save()
+    return JsonResponse({"playbackPart": part.as_dict(), "exercise": part.exercise.as_dict()})
+
+
+def admin_clone_playback_part(request, exercise_id, part_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    _, error_resp = _require_admin_json(request)
+    if error_resp:
+        return error_resp
+
+    source = ExercisePlaybackPart.objects.select_related("exercise").filter(
+        id=part_id,
+        exercise_id=exercise_id,
+    ).first()
+    if not source:
+        return JsonResponse({"error": "Playback part not found."}, status=404)
+
+    exercise = source.exercise
+    with transaction.atomic():
+        next_step = (
+            exercise.playback_parts.order_by("-step_number").values_list("step_number", flat=True).first() or 0
+        ) + 1
+        cloned = ExercisePlaybackPart.objects.create(
+            exercise=exercise,
+            name=f"Copy of {source.name}"[:120] if source.name else "",
+            step_number=next_step,
+            position=source.position,
+            section=source.section,
+            section_order=list(source.section_order or []),
+            notes_per_beat=source.notes_per_beat,
+            repeat_count=source.repeat_count,
+            text_above_table=source.text_above_table,
+            text_below_table=source.text_below_table,
+            allow_for_all_users=source.allow_for_all_users,
+        )
+
+    return JsonResponse({"playbackPart": cloned.as_dict(), "exercise": exercise.as_dict()}, status=201)

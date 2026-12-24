@@ -370,6 +370,7 @@ class Exercise(models.Model):
             ),
             "sections": [section.as_dict() for section in self.sections.all()],
             "playbackSequence": playback_sequence,
+            "playbackParts": [part.as_dict() for part in self.playback_parts.all()],
             "noteDurationFixed": self.note_duration_fixed,            
             "repeatToCompleteTalam": self.repeat_to_complete_talam,
             "completeTalamWithEmptyNotes": self.complete_talam_with_empty_notes,
@@ -524,6 +525,22 @@ class ExercisePlaybackPart(models.Model):
 
     def __str__(self):
         return f"{self.exercise.title} · Step {self.step_number} · {self.section.title}"
+
+    def as_dict(self):
+        return {
+            "id": self.id,
+            "name": self.name,
+            "stepNumber": self.step_number,
+            "position": self.position,
+            "sectionId": self.section_id,
+            "sectionTitle": self.section.title if self.section_id else "",
+            "sectionOrder": list(self.section_order or []),
+            "notesPerBeat": format_half_step_number(self.notes_per_beat),
+            "repeatCount": self.repeat_count,
+            "textAboveTable": self.text_above_table,
+            "textBelowTable": self.text_below_table,
+            "allowForAllUsers": self.allow_for_all_users,
+        }
 
     def clean(self):
         super().clean()

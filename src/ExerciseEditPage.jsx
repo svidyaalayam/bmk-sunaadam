@@ -54,6 +54,22 @@ function sectionToDraft(section) {
   };
 }
 
+function partToDraft(part) {
+  if (!part) return null;
+  return {
+    name: part.name || "",
+    stepNumber: part.stepNumber != null ? String(part.stepNumber) : "1",
+    position: part.position != null ? String(part.position) : "0",
+    sectionId: part.sectionId != null ? String(part.sectionId) : "",
+    sectionOrder: Array.isArray(part.sectionOrder) ? part.sectionOrder.map(String) : [],
+    notesPerBeat: part.notesPerBeat != null ? String(part.notesPerBeat) : "1",
+    repeatCount: part.repeatCount != null ? String(part.repeatCount) : "1",
+    textAboveTable: part.textAboveTable || "",
+    textBelowTable: part.textBelowTable || "",
+    allowForAllUsers: Boolean(part.allowForAllUsers),
+  };
+}
+
 const cardStyle = {
   padding: "1rem 1.25rem",
   borderRadius: "12px",
@@ -109,14 +125,25 @@ export default function ExerciseEditPage() {
   const [sectionDraft, setSectionDraft] = useState(null);
 
   const [savingExercise, setSavingExercise] = useState(false);
+  const [cloningExercise, setCloningExercise] = useState(false);
   const [exerciseStatus, setExerciseStatus] = useState("");
   const [exerciseError, setExerciseError] = useState("");
 
   const [savingSection, setSavingSection] = useState(false);
   const [creatingSection, setCreatingSection] = useState(false);
+  const [cloningSection, setCloningSection] = useState(false);
   const [applyingAllPatterns, setApplyingAllPatterns] = useState(false);
   const [sectionStatus, setSectionStatus] = useState("");
   const [sectionError, setSectionError] = useState("");
+
+  const [selectedPartId, setSelectedPartId] = useState("");
+  const [partDraft, setPartDraft] = useState(null);
+  const [savingPart, setSavingPart] = useState(false);
+  const [creatingPart, setCreatingPart] = useState(false);
+  const [cloningPart, setCloningPart] = useState(false);
+  const [deletingPart, setDeletingPart] = useState(false);
+  const [partStatus, setPartStatus] = useState("");
+  const [partError, setPartError] = useState("");
   const [editingCell, setEditingCell] = useState(null);
   const [importedHtmlInput, setImportedHtmlInput] = useState("");
   const [parsedHtmlRows, setParsedHtmlRows] = useState([]);
@@ -189,6 +216,13 @@ export default function ExerciseEditPage() {
   const currentSection = useMemo(
     () => sections.find((sec) => String(sec.id) === String(selectedSectionId)) || null,
     [sections, selectedSectionId],
+  );
+
+  const playbackParts = useMemo(() => currentExercise?.playbackParts || [], [currentExercise]);
+
+  const currentPart = useMemo(
+    () => playbackParts.find((p) => String(p.id) === String(selectedPartId)) || null,
+    [playbackParts, selectedPartId],
   );
 
   const effectiveSectionRagam = useMemo(() => {
@@ -357,6 +391,24 @@ export default function ExerciseEditPage() {
     stopPreviewPlayback();
   }, [currentSection]);
 
+  useEffect(() => {
+    if (!playbackParts.length) {
+      setSelectedPartId("");
+      setPartDraft(null);
+      return;
+    }
+    const exists = playbackParts.some((p) => String(p.id) === String(selectedPartId));
+    if (!exists) {
+      setSelectedPartId(String(playbackParts[0].id));
+    }
+  }, [playbackParts, selectedPartId]);
+
+  useEffect(() => {
+    setPartDraft(partToDraft(currentPart));
+    setPartStatus("");
+    setPartError("");
+  }, [currentPart]);
+
   const commitEditingCell = (cell = editingCell) => {
     if (!cell || !sectionDraft) return;
     const { rowKey, colIdx, value } = cell;
@@ -387,11 +439,13 @@ export default function ExerciseEditPage() {
     const firstInSession = exercises.find((ex) => String(ex.sessionId) === String(nextSessionId));
     setSelectedExerciseId(firstInSession ? String(firstInSession.id) : "");
     setSelectedSectionId("");
+    setSelectedPartId("");
   };
 
   const handleSelectExercise = (nextExerciseId) => {
     setSelectedExerciseId(String(nextExerciseId));
     setSelectedSectionId("");
+    setSelectedPartId("");
   };
 
   const replaceExerciseInState = (updatedExercise) => {
@@ -658,6 +712,160 @@ export default function ExerciseEditPage() {
     }
   };
 
+  const handleCloneExercise = async () => {
+    if (!currentExercise) return;
+    setCloningExercise(true);
+    setExerciseStatus("");
+    setExerciseError("");
+    try {
+      const data = await apiFetch(`/api/admin/exercises/${currentExercise.id}/clone/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const cloned = data.exercise;
+      setExercises((prev) => [...prev, cloned]);
+      setSelectedSessionId(String(cloned.sessionId));
+      setSelectedExerciseId(String(cloned.id));
+      setSelectedSectionId(cloned.sections?.[0] ? String(cloned.sections[0].id) : "");
+      setSelectedPartId(cloned.playbackParts?.[0] ? String(cloned.playbackParts[0].id) : "");
+      setExerciseStatus(`Cloned as "${cloned.title}".`);
+    } catch (err) {
+      setExerciseError(err?.message || "Could not clone exercise.");
+    } finally {
+      setCloningExercise(false);
+    }
+  };
+
+  const handleCloneSection = async () => {
+    if (!currentExercise || !currentSection) return;
+    setCloningSection(true);
+    setSectionStatus("");
+    setSectionError("");
+    try {
+      const data = await apiFetch(
+        `/api/admin/exercises/${currentExercise.id}/sections/${currentSection.id}/clone/`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      replaceExerciseInState(data.exercise);
+      setSelectedSectionId(String(data.section.id));
+      setSectionStatus(`Section cloned after "${currentSection.title}".`);
+    } catch (err) {
+      setSectionError(err?.message || "Could not clone section.");
+    } finally {
+      setCloningSection(false);
+    }
+  };
+
+  const handleAddPlaybackPart = async () => {
+    if (!currentExercise) return;
+    setCreatingPart(true);
+    setPartStatus("");
+    setPartError("");
+    try {
+      const defaultSectionId = currentSection?.id || sections[0]?.id;
+      const data = await apiFetch(`/api/admin/exercises/${currentExercise.id}/playback-parts/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sectionId: defaultSectionId,
+        }),
+      });
+      replaceExerciseInState(data.exercise);
+      setSelectedPartId(String(data.playbackPart.id));
+      setPartStatus("New playback part added.");
+    } catch (err) {
+      setPartError(err?.message || "Could not add playback part.");
+    } finally {
+      setCreatingPart(false);
+    }
+  };
+
+  const handleClonePlaybackPart = async () => {
+    if (!currentExercise || !currentPart) return;
+    setCloningPart(true);
+    setPartStatus("");
+    setPartError("");
+    try {
+      const data = await apiFetch(
+        `/api/admin/exercises/${currentExercise.id}/playback-parts/${currentPart.id}/clone/`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      replaceExerciseInState(data.exercise);
+      setSelectedPartId(String(data.playbackPart.id));
+      setPartStatus("Playback part cloned.");
+    } catch (err) {
+      setPartError(err?.message || "Could not clone playback part.");
+    } finally {
+      setCloningPart(false);
+    }
+  };
+
+  const handleSavePlaybackPart = async (event) => {
+    event.preventDefault();
+    if (!currentExercise || !currentPart || !partDraft) return;
+    setSavingPart(true);
+    setPartStatus("");
+    setPartError("");
+    try {
+      const data = await apiFetch(
+        `/api/admin/exercises/${currentExercise.id}/playback-parts/${currentPart.id}/`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: partDraft.name,
+            stepNumber: Number(partDraft.stepNumber || 1),
+            position: Number(partDraft.position || 0),
+            sectionId: Number(partDraft.sectionId),
+            sectionOrder: partDraft.sectionOrder.map(Number),
+            notesPerBeat: partDraft.notesPerBeat || "1",
+            repeatCount: Number(partDraft.repeatCount || 1),
+            textAboveTable: partDraft.textAboveTable,
+            textBelowTable: partDraft.textBelowTable,
+            allowForAllUsers: Boolean(partDraft.allowForAllUsers),
+          }),
+        },
+      );
+      replaceExerciseInState(data.exercise);
+      setPartStatus("Playback part saved.");
+    } catch (err) {
+      setPartError(err?.message || "Could not save playback part.");
+    } finally {
+      setSavingPart(false);
+    }
+  };
+
+  const handleDeletePlaybackPart = async () => {
+    if (!currentExercise || !currentPart) return;
+    setDeletingPart(true);
+    setPartStatus("");
+    setPartError("");
+    try {
+      const data = await apiFetch(
+        `/api/admin/exercises/${currentExercise.id}/playback-parts/${currentPart.id}/`,
+        {
+          method: "DELETE",
+        },
+      );
+      replaceExerciseInState(data.exercise);
+      setSelectedPartId("");
+      setPartStatus("Playback part deleted.");
+    } catch (err) {
+      setPartError(err?.message || "Could not delete playback part.");
+    } finally {
+      setDeletingPart(false);
+    }
+  };
+
   const renderPreviewControls = (target, hasNotes) => {
     const isPlayingThis = playingTarget === target;
     return (
@@ -835,18 +1043,29 @@ export default function ExerciseEditPage() {
 
             <label style={fieldLabelStyle}>
               <span>Exercise</span>
-              <select
-                value={selectedExerciseId}
-                onChange={(e) => handleSelectExercise(e.target.value)}
-                style={inputStyle}
-              >
-                {!sessionExercises.length && <option value="">No exercises in session</option>}
-                {sessionExercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title}
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                <select
+                  value={selectedExerciseId}
+                  onChange={(e) => handleSelectExercise(e.target.value)}
+                  style={{ ...inputStyle, flex: 1 }}
+                >
+                  {!sessionExercises.length && <option value="">No exercises in session</option>}
+                  {sessionExercises.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={handleCloneExercise}
+                  disabled={!currentExercise || cloningExercise}
+                  title="Create a copy of the selected exercise (including sections and playback parts)"
+                >
+                  {cloningExercise ? "Cloning…" : "Clone Exercise"}
+                </button>
+              </div>
             </label>
           </div>
         </section>
@@ -898,9 +1117,18 @@ export default function ExerciseEditPage() {
                   type="button"
                   className="secondary-btn"
                   onClick={handleAddSection}
-                  disabled={creatingSection || applyingAllPatterns}
+                  disabled={creatingSection || cloningSection || applyingAllPatterns}
                 >
                   {creatingSection ? "Adding…" : "+ Add Section"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={handleCloneSection}
+                  disabled={!currentSection || cloningSection || creatingSection || applyingAllPatterns}
+                  title="Clone the selected section and insert it immediately after this section"
+                >
+                  {cloningSection ? "Cloning…" : "Clone Section"}
                 </button>
               </div>
             </div>
@@ -1584,6 +1812,302 @@ export default function ExerciseEditPage() {
                   )}
                 </div>
               </form>
+            </section>
+          )}
+
+          {currentExercise && (
+            <section aria-label="Exercise playback parts editor" style={cardStyle}>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "flex-end",
+                  justifyContent: "space-between",
+                  gap: "0.75rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                <label style={{ ...fieldLabelStyle, flex: "1 1 260px" }}>
+                  <span>Exercise Playback Parts</span>
+                  <select
+                    value={selectedPartId}
+                    onChange={(e) => setSelectedPartId(e.target.value)}
+                    style={inputStyle}
+                    disabled={!playbackParts.length}
+                  >
+                    {!playbackParts.length && <option value="">No playback parts yet</option>}
+                    {playbackParts.map((part) => (
+                      <option key={part.id} value={part.id}>
+                        Step {part.stepNumber}
+                        {part.name ? ` · ${part.name}` : ""}
+                        {part.sectionTitle ? ` · ${part.sectionTitle}` : ""}
+                        {` (${part.notesPerBeat} npb × ${part.repeatCount})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={handleAddPlaybackPart}
+                    disabled={creatingPart || !sections.length}
+                  >
+                    {creatingPart ? "Adding…" : "+ Add Playback Part"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={handleClonePlaybackPart}
+                    disabled={!currentPart || cloningPart}
+                  >
+                    {cloningPart ? "Cloning…" : "Clone Part"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={handleDeletePlaybackPart}
+                    disabled={!currentPart || deletingPart}
+                    style={{ color: currentPart ? "#b91c1c" : undefined }}
+                  >
+                    {deletingPart ? "Deleting…" : "Delete Part"}
+                  </button>
+                </div>
+              </div>
+
+              {partDraft ? (
+                <form onSubmit={handleSavePlaybackPart}>
+                  <div style={gridStyle}>
+                    <label style={fieldLabelStyle}>
+                      <span>Part Name (optional)</span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={partDraft.name}
+                        onChange={(e) => setPartDraft({ ...partDraft, name: e.target.value })}
+                        placeholder="e.g. Pallavi Speed 1"
+                        style={inputStyle}
+                      />
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Step Number</span>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={partDraft.stepNumber}
+                        onChange={(e) => setPartDraft({ ...partDraft, stepNumber: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Position</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={partDraft.position}
+                        onChange={(e) => setPartDraft({ ...partDraft, position: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Section</span>
+                      <select
+                        required
+                        value={partDraft.sectionId}
+                        onChange={(e) => setPartDraft({ ...partDraft, sectionId: e.target.value })}
+                        style={inputStyle}
+                      >
+                        {sections.map((sec, idx) => (
+                          <option key={sec.id} value={sec.id}>
+                            {idx + 1}. {sec.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Notes per Beat</span>
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={8}
+                        step="0.5"
+                        required
+                        value={partDraft.notesPerBeat}
+                        onChange={(e) =>
+                          setPartDraft({ ...partDraft, notesPerBeat: e.target.value })
+                        }
+                        style={inputStyle}
+                      />
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Repeat Count</span>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={partDraft.repeatCount}
+                        onChange={(e) =>
+                          setPartDraft({ ...partDraft, repeatCount: e.target.value })
+                        }
+                        style={inputStyle}
+                      />
+                    </label>
+                  </div>
+
+                  {sections.length > 1 && (
+                    <div style={{ marginBottom: "0.9rem" }}>
+                      <span style={{ display: "block", fontSize: "0.86rem", fontWeight: 500, marginBottom: "0.35rem" }}>
+                        Combined Sections Order (optional — leave empty to use only the primary Section above)
+                      </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}>
+                        {partDraft.sectionOrder.map((sid, idx) => {
+                          const sec = sections.find((s) => String(s.id) === String(sid));
+                          return (
+                            <span
+                              key={`${sid}-${idx}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                padding: "0.25rem 0.55rem",
+                                borderRadius: "999px",
+                                background: "#eff6ff",
+                                border: "1px solid #bfdbfe",
+                                fontSize: "0.82rem",
+                              }}
+                            >
+                              {idx + 1}. {sec ? sec.title : `Section #${sid}`}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPartDraft({
+                                    ...partDraft,
+                                    sectionOrder: partDraft.sectionOrder.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                aria-label="Remove section from order"
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  cursor: "pointer",
+                                  color: "#b91c1c",
+                                  fontWeight: 700,
+                                  padding: 0,
+                                }}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (!e.target.value) return;
+                            setPartDraft({
+                              ...partDraft,
+                              sectionOrder: [...partDraft.sectionOrder, e.target.value],
+                            });
+                          }}
+                          style={{ ...inputStyle, padding: "0.25rem 0.45rem", fontSize: "0.84rem" }}
+                          aria-label="Add section to combined order"
+                        >
+                          <option value="">+ Add section to order…</option>
+                          {sections.map((sec, idx) => (
+                            <option key={sec.id} value={sec.id}>
+                              {idx + 1}. {sec.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.45rem",
+                      marginBottom: "0.9rem",
+                      fontWeight: 500,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={partDraft.allowForAllUsers}
+                      onChange={(e) =>
+                        setPartDraft({ ...partDraft, allowForAllUsers: e.target.checked })
+                      }
+                    />
+                    <span>Allow for all users</span>
+                  </label>
+
+                  <div style={{ display: "grid", gap: "0.85rem", marginBottom: "1rem" }}>
+                    <label style={fieldLabelStyle}>
+                      <span>Text above table</span>
+                      <textarea
+                        rows={2}
+                        value={partDraft.textAboveTable}
+                        onChange={(e) =>
+                          setPartDraft({ ...partDraft, textAboveTable: e.target.value })
+                        }
+                        style={inputStyle}
+                      />
+                    </label>
+
+                    <label style={fieldLabelStyle}>
+                      <span>Text below table</span>
+                      <textarea
+                        rows={2}
+                        value={partDraft.textBelowTable}
+                        onChange={(e) =>
+                          setPartDraft({ ...partDraft, textBelowTable: e.target.value })
+                        }
+                        style={inputStyle}
+                      />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+                    <button type="submit" className="primary-btn" disabled={savingPart}>
+                      {savingPart ? "Saving Part…" : "Save Playback Part"}
+                    </button>
+                    {partStatus && (
+                      <span role="status" style={{ color: "#15803d", fontWeight: 500 }}>
+                        {partStatus}
+                      </span>
+                    )}
+                    {partError && (
+                      <span role="alert" style={{ color: "#b91c1c", fontWeight: 500 }}>
+                        {partError}
+                      </span>
+                    )}
+                  </div>
+                </form>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+                  <p style={{ margin: 0, color: "#64748b", fontSize: "0.9rem" }}>
+                    No playback parts defined for this exercise. Click <strong>+ Add Playback Part</strong> to create one.
+                  </p>
+                  {partStatus && (
+                    <span role="status" style={{ color: "#15803d", fontWeight: 500 }}>
+                      {partStatus}
+                    </span>
+                  )}
+                  {partError && (
+                    <span role="alert" style={{ color: "#b91c1c", fontWeight: 500 }}>
+                      {partError}
+                    </span>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

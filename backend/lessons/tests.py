@@ -1525,3 +1525,119 @@ class MigrationConsistencyTests(SimpleTestCase):
     def test_no_pending_model_changes_without_migrations(self):
         out = StringIO()
         call_command("makemigrations", check=True, dry_run=True, stdout=out)
+
+
+class AdminExerciseCloneAndPlaybackPartTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.admin = User.objects.create_user(
+            username="admin_clone",
+            email="admin_clone@example.com",
+            password="Password123!",
+            is_staff=True,
+        )
+        cls.session = Session.objects.create(title="Clone Test Session")
+        cls.talam = Talam.objects.create(name="Adi", beats=8)
+        cls.exercise = Exercise.objects.create(
+            title="Sarali 1",
+            notes="S R G M",
+            session=cls.session,
+            talam=cls.talam,
+            position=1,
+        )
+        cls.sec1 = ExerciseSection.objects.create(
+            exercise=cls.exercise, title="Section 1", notes="S R", position=1
+        )
+        cls.sec2 = ExerciseSection.objects.create(
+            exercise=cls.exercise, title="Section 2", notes="G M", position=2
+        )
+        cls.sec3 = ExerciseSection.objects.create(
+            exercise=cls.exercise, title="Section 3", notes="P D", position=3
+        )
+        cls.part = ExercisePlaybackPart.objects.create(
+            exercise=cls.exercise,
+            name="Speed 1",
+            step_number=1,
+            position=0,
+            section=cls.sec1,
+            notes_per_beat=1,
+            repeat_count=2,
+        )
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def test_clone_section_inserts_after_source_and_shifts_trailing_sections(self):
+        resp = self.client.post(
+            f"/api/admin/exercises/{self.exercise.id}/sections/{self.sec2.id}/clone/",
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 201)
+        sections = list(self.exercise.sections.order_by("position", "id"))
+        self.assertEqual(
+            [(s.title, s.position) for s in sections],
+            [
+                ("Section 1", 1),
+                ("Section 2", 2),
+                ("Copy of Section 2", 3),
+                ("Section 3", 4),
+            ],
+        )
+
+    def test_clone_exercise_copies_properties_sections_and_playback_parts(self):
+        resp = self.client.post(
+            f"/api/admin/exercises/{self.exercise.id}/clone/",
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 201)
+        cloned_data = resp.json()["exercise"]
+        self.assertEqual(cloned_data["title"], "Copy of Sarali 1")
+        self.assertEqual(len(cloned_data["sections"]), 3)
+        self.assertEqual(len(cloned_data["playbackParts"]), 1)
+        self.assertEqual(cloned_data["playbackParts"][0]["name"], "Speed 1")
+        self.assertNotEqual(cloned_data["sections"][0]["id"], self.sec1.id)
+        self.assertEqual(
+            cloned_data["playbackParts"][0]["sectionId"],
+            cloned_data["sections"][0]["id"],
+        )
+
+    def test_create_update_clone_and_delete_playback_part(self):
+        create_resp = self.client.post(
+            f"/api/admin/exercises/{self.exercise.id}/playback-parts/",
+            data=json.dumps({
+                "name": "Speed 2",
+                "sectionId": self.sec2.id,
+                "notesPerBeat": "2.0",
+                "repeatCount": 3,
+                "allowForAllUsers": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(create_resp.status_code, 201)
+        new_part_id = create_resp.json()["playbackPart"]["id"]
+
+        patch_resp = self.client.patch(
+            f"/api/admin/exercises/{self.exercise.id}/playback-parts/{new_part_id}/",
+            data=json.dumps({"repeatCount": 4, "textAboveTable": "Sing twice"}),
+            content_type="application/json",
+        )
+        self.assertEqual(patch_resp.status_code, 200)
+        self.assertEqual(patch_resp.json()["playbackPart"]["repeatCount"], 4)
+        self.assertEqual(patch_resp.json()["playbackPart"]["textAboveTable"], "Sing twice")
+
+        clone_resp = self.client.post(
+            f"/api/admin/exercises/{self.exercise.id}/playback-parts/{new_part_id}/clone/",
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(clone_resp.status_code, 201)
+        self.assertEqual(clone_resp.json()["playbackPart"]["name"], "Copy of Speed 2")
+
+        del_resp = self.client.delete(
+            f"/api/admin/exercises/{self.exercise.id}/playback-parts/{new_part_id}/",
+        )
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertFalse(ExercisePlaybackPart.objects.filter(id=new_part_id).exists())
