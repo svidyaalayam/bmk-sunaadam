@@ -1262,6 +1262,7 @@ export function buildDraftPlaybackEvents({
   bpm = 60,
   notesPerBeat = 1,
   startNoteIndex = 0,
+  endNoteIndex = null,
   noteCount = null,
   gayakiStyle = true,
 } = {}) {
@@ -1295,10 +1296,13 @@ export function buildDraftPlaybackEvents({
     0,
     Math.min(parsedNotes.length - 1, Math.floor(Number(startNoteIndex) || 0)),
   );
+  const parsedEnd = endNoteIndex !== null && endNoteIndex !== "" ? Number(endNoteIndex) : NaN;
   const parsedCount = Number(noteCount);
-  const safeEnd = Number.isFinite(parsedCount) && parsedCount > 0
-    ? Math.min(parsedNotes.length, safeStart + Math.floor(parsedCount))
-    : parsedNotes.length;
+  const safeEnd = Number.isFinite(parsedEnd)
+    ? Math.min(parsedNotes.length, Math.max(safeStart + 1, Math.floor(parsedEnd) + 1))
+    : Number.isFinite(parsedCount) && parsedCount > 0
+      ? Math.min(parsedNotes.length, safeStart + Math.floor(parsedCount))
+      : parsedNotes.length;
 
   let elapsedTime = 0;
   const scheduledSlots = [];

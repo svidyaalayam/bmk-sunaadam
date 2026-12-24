@@ -72,3 +72,20 @@ test("buildDraftPlaybackEvents merges '-' lyric continuations into a single lega
   assert.equal(result.events[1].time, 3);
   assert.equal(result.events[1].duration, 1);
 });
+
+test("buildDraftPlaybackEvents slices by inclusive endNoteIndex for start/end column selection", () => {
+  const result = buildDraftPlaybackEvents({
+    notes: "S R G M P D N S+",
+    bpm: 60,
+    startNoteIndex: 2,
+    endNoteIndex: 4,
+  });
+
+  assert.equal(result.startNoteIndex, 2);
+  assert.equal(result.endNoteIndex, 5);
+  assert.deepEqual(
+    result.events.map((ev) => ev.note),
+    ["G", "M", "P"],
+  );
+  assert.equal(result.totalDuration, 3);
+});

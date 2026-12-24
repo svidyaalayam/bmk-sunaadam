@@ -132,8 +132,8 @@ export default function ExerciseEditPage() {
   const [previewBpm, setPreviewBpm] = useState("60");
   const [previewInstrument, setPreviewInstrument] = useState("veena");
   const [previewShruthi, setPreviewShruthi] = useState("normal-C");
-  const [previewFromNote, setPreviewFromNote] = useState("1");
-  const [previewNoteCount, setPreviewNoteCount] = useState("");
+  const [previewStartCol, setPreviewStartCol] = useState("1");
+  const [previewEndCol, setPreviewEndCol] = useState("");
 
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
@@ -230,6 +230,11 @@ export default function ExerciseEditPage() {
     const ragam = target === "section" ? effectiveSectionRagam : currentExerciseRagam;
     if (!draft?.notes?.trim()) return;
 
+    const startCol = Math.max(1, Math.floor(Number(previewStartCol) || 1));
+    const endCol = previewEndCol.trim()
+      ? Math.max(startCol, Math.floor(Number(previewEndCol)))
+      : null;
+
     const { events, highlightSlots, totalDuration } = buildDraftPlaybackEvents({
       notes: draft.notes,
       lyrics: draft.lyrics,
@@ -238,8 +243,8 @@ export default function ExerciseEditPage() {
       manualSubnotes: draft.manualSubnotes,
       swaraIntervals: ragam?.swaraIntervals || null,
       bpm: Number(previewBpm) || 60,
-      startNoteIndex: Math.max(0, (Number(previewFromNote) || 1) - 1),
-      noteCount: previewNoteCount.trim() ? Number(previewNoteCount) : null,
+      startNoteIndex: startCol - 1,
+      endNoteIndex: endCol !== null ? endCol - 1 : null,
       gayakiStyle: true,
     });
     if (!events.length) return;
@@ -685,27 +690,27 @@ export default function ExerciseEditPage() {
         </button>
 
         <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
-          <span>From #</span>
+          <span>Start Col</span>
           <input
             type="number"
             min={1}
-            value={previewFromNote}
-            onChange={(e) => setPreviewFromNote(e.target.value)}
+            value={previewStartCol}
+            onChange={(e) => setPreviewStartCol(e.target.value)}
             style={{ ...inputStyle, width: "4.5rem", padding: "0.3rem 0.45rem" }}
-            aria-label="Preview from note number"
+            aria-label="Preview start column"
           />
         </label>
 
         <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
-          <span>Notes Count</span>
+          <span>End Col</span>
           <input
             type="number"
             min={1}
-            placeholder="All"
-            value={previewNoteCount}
-            onChange={(e) => setPreviewNoteCount(e.target.value)}
-            style={{ ...inputStyle, width: "5rem", padding: "0.3rem 0.45rem" }}
-            aria-label="Number of notes to preview"
+            placeholder="End"
+            value={previewEndCol}
+            onChange={(e) => setPreviewEndCol(e.target.value)}
+            style={{ ...inputStyle, width: "4.5rem", padding: "0.3rem 0.45rem" }}
+            aria-label="Preview end column"
           />
         </label>
 
@@ -1123,6 +1128,67 @@ export default function ExerciseEditPage() {
                           fontSize: "0.84rem",
                         }}
                       >
+                        <thead>
+                          <tr>
+                            <th
+                              scope="col"
+                              style={{
+                                position: "sticky",
+                                left: 0,
+                                background: "#f1f5f9",
+                                textAlign: "left",
+                                padding: "0.28rem 0.65rem",
+                                borderBottom: "1px solid rgba(203, 213, 225, 0.9)",
+                                borderRight: "1px solid rgba(203, 213, 225, 0.9)",
+                                fontFamily: "inherit",
+                                fontWeight: 600,
+                                fontSize: "0.75rem",
+                                color: "#475569",
+                              }}
+                            >
+                              Col #
+                            </th>
+                            {sectionAlignment.notes.map((_, colIdx) => {
+                              const colNumber = colIdx + 1;
+                              const startCol = Math.max(1, Math.floor(Number(previewStartCol) || 1));
+                              const endCol = previewEndCol.trim()
+                                ? Math.max(startCol, Math.floor(Number(previewEndCol)))
+                                : sectionAlignment.notes.length;
+                              const inSelectedRange =
+                                (previewEndCol.trim() || startCol > 1)
+                                && colNumber >= startCol
+                                && colNumber <= endCol;
+                              return (
+                                <th
+                                  key={colIdx}
+                                  scope="col"
+                                  onClick={(e) => {
+                                    if (e.shiftKey) {
+                                      setPreviewEndCol(String(colNumber));
+                                    } else {
+                                      setPreviewStartCol(String(colNumber));
+                                    }
+                                  }}
+                                  title={`Column ${colNumber} (click to set Start Col, Shift+click to set End Col)`}
+                                  style={{
+                                    padding: "0.28rem 0.55rem",
+                                    textAlign: "center",
+                                    borderBottom: "1px solid rgba(203, 213, 225, 0.9)",
+                                    borderRight: "1px solid rgba(226, 232, 240, 0.8)",
+                                    fontSize: "0.75rem",
+                                    fontWeight: inSelectedRange ? 700 : 500,
+                                    color: inSelectedRange ? "#1d4ed8" : "#64748b",
+                                    background: inSelectedRange ? "#dbeafe" : "#f8fafc",
+                                    cursor: "pointer",
+                                    userSelect: "none",
+                                  }}
+                                >
+                                  {colNumber}
+                                </th>
+                              );
+                            })}
+                          </tr>
+                        </thead>
                         <tbody>
                           {[
                             { key: "notes", label: "Notes", values: sectionAlignment.notes },
