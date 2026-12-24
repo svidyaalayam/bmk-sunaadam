@@ -22,6 +22,7 @@ import {
   expandSubnotesForNoteSlots,
   parseCarnaticNotes,
   resolveExerciseDefaultBpm,
+  resolveRepeatDisplayNoteIndex,
 } from "./carnatic";
 import { CARNATIC_INSTRUMENTS, createCarnaticAudio } from "./carnaticAudio";
 import { resolveNoteGamakamCurve } from "./gamakams";
@@ -4393,7 +4394,11 @@ export default function CarnaticPage() {
           <a href="https://sunaadam.balamukundam.com" target="_blank" rel="noreferrer">
             Register at sunaadam.balamukundam.com
           </a>
-          <a href="tel:+447930191457">Contact: +447930191457</a>
+          <div className="site-contact-person">
+            <span className="site-contact-name">Rama Krishna Nemani</span>
+            <span className="site-contact-divider" aria-hidden="true">·</span>
+            <a href="tel:+447930191457">+447930191457</a>
+          </div>
         </div>
       </footer>
 
@@ -4825,6 +4830,7 @@ function Exercise({
               playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
               audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
               playbackPasses={playbackPasses}
+              isDefaultRagamPart={Boolean(table.isDefaultRagamPart)}
               isExcluded={table.isExcluded}
               partKey={table.partKey}
               showHeaderActions={subIndex === 0}
@@ -4868,6 +4874,7 @@ function Exercise({
             playbackNonRepeatingNoteIndices={table.nonRepeatingNoteIndices}
             audioToDisplayNoteIndices={table.audioToDisplayNoteIndices}
             playbackPasses={playbackPasses}
+            isDefaultRagamPart={Boolean(table.isDefaultRagamPart)}
             isExcluded={table.isExcluded}
             partKey={table.partKey}
             showHeaderActions={true}
@@ -5514,6 +5521,7 @@ function NoteTable({
   selectedRecordingCommentId,
   onSelectRecordingComment,
   playbackPasses = [],
+  isDefaultRagamPart = false,
   fullPlaybackNotes = null,
   noteOffset = 0,
   displayOffset = 0,
@@ -5529,14 +5537,17 @@ function NoteTable({
   const activePlaybackPass = activePlaybackPassIndex >= 0
     ? playbackPasses[activePlaybackPassIndex]
     : null;
-  const renderedNotes = activePlaybackPass && !fullPlaybackNotes
+  const swapTablePerPass = Boolean(
+    activePlaybackPass && !fullPlaybackNotes && isDefaultRagamPart,
+  );
+  const renderedNotes = swapTablePerPass
     ? activePlaybackPass.displayNotes || activePlaybackPass.notes
     : notes;
   const activePlaybackNotes = activePlaybackPass?.notes || fullPlaybackNotes || playbackNotes;
-  const activeLyrics = activePlaybackPass
+  const activeLyrics = swapTablePerPass
     ? activePlaybackPass.displayLyrics || activePlaybackPass.lyrics
     : lyrics;
-  const activeNonRepeatingNoteIndices = activePlaybackPass
+  const activeNonRepeatingNoteIndices = swapTablePerPass
     ? activePlaybackPass.displayNonRepeatingNoteIndices
       || activePlaybackPass.nonRepeatingNoteIndices
     : nonRepeatingNoteIndices;
@@ -5648,10 +5659,15 @@ function NoteTable({
   const currentDisplayNoteIndex = !playbackPosition
     ? -1
     : activePlaybackPass
-      ? playbackPosition.noteIndex < activePlaybackNotes.length
-        ? activeAudioToDisplayNoteIndices[playbackPosition.noteIndex]
-          ?? playbackPosition.noteIndex
-        : renderedNotes.length + playbackPosition.noteIndex - activePlaybackNotes.length
+      ? resolveRepeatDisplayNoteIndex({
+        noteIndex: playbackPosition.noteIndex,
+        notes: renderedNotes,
+        nonRepeatingNoteIndices: activeNonRepeatingNoteIndices,
+        activePlaybackNotes,
+        activePlaybackNonRepeatingNoteIndices,
+        audioToDisplayNoteIndices: activeAudioToDisplayNoteIndices,
+        useOriginalDisplayTable: !swapTablePerPass && activePlaybackPassIndex > 0,
+      })
       : isRepeatingWithoutGap
         ? (() => {
           const displayNoteIndices = notes

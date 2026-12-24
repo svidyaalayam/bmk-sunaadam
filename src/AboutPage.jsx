@@ -294,10 +294,12 @@ export default function AboutPage() {
           Your suggestions and feedback are welcome. Please contact us:
         </p>
         <ul>
-          <li>
-            <a href="tel:+917930191457">07930191457</a>
+          <li className="about-contact-item">
+            <span className="about-contact-name">Rama Krishna Nemani</span>
+            <span className="about-contact-divider" aria-hidden="true">·</span>
+            <a href="tel:+447930191457">+447930191457</a>
           </li>
-          <li>
+          <li className="about-contact-item">
             <a href="mailto:nrk72@yahoo.com">
               nrk72@yahoo.com
             </a>

@@ -1426,3 +1426,38 @@ export function buildDraftPlaybackEvents({
     endNoteIndex: safeEnd,
   };
 }
+
+/**
+ * Maps an audio note index from a repeat pass back to the displayed table's
+ * note index so the table keeps its initial start-notes gap across repeats.
+ */
+export function resolveRepeatDisplayNoteIndex({
+  noteIndex,
+  notes = [],
+  nonRepeatingNoteIndices = [],
+  activePlaybackNotes = [],
+  activePlaybackNonRepeatingNoteIndices = [],
+  audioToDisplayNoteIndices = [],
+  useOriginalDisplayTable = false,
+} = {}) {
+  if (noteIndex < 0) return -1;
+  if (noteIndex >= activePlaybackNotes.length) {
+    return notes.length + noteIndex - activePlaybackNotes.length;
+  }
+  if (!useOriginalDisplayTable) {
+    return audioToDisplayNoteIndices[noteIndex] ?? noteIndex;
+  }
+  if (activePlaybackNonRepeatingNoteIndices.includes(noteIndex)) {
+    return nonRepeatingNoteIndices[noteIndex] ?? noteIndex;
+  }
+  let nonGapOffset = 0;
+  for (let i = 0; i < noteIndex; i += 1) {
+    if (!activePlaybackNonRepeatingNoteIndices.includes(i)) {
+      nonGapOffset += 1;
+    }
+  }
+  const displayNonGapIndices = notes
+    .map((_, index) => index)
+    .filter((index) => !nonRepeatingNoteIndices.includes(index));
+  return displayNonGapIndices[nonGapOffset] ?? noteIndex;
+}

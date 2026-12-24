@@ -373,10 +373,13 @@ function drawOutroSlide(context, image) {
 
   context.fillStyle = "#7a6a58";
   context.font = `500 ${Math.round(height * 0.032)}px Arial, sans-serif`;
-  context.fillText("Contact", textX, height * 0.64, textWidth);
+  context.fillText("Contact", textX, height * 0.62, textWidth);
   context.fillStyle = "#1c1612";
-  context.font = `600 ${Math.round(height * 0.042)}px Arial, sans-serif`;
-  context.fillText("+447930191457", textX, height * 0.70, textWidth);
+  context.font = `600 ${Math.round(height * 0.038)}px Arial, sans-serif`;
+  context.fillText("Rama Krishna Nemani", textX, height * 0.675, textWidth);
+  context.fillStyle = "#c4552a";
+  context.font = `600 ${Math.round(height * 0.036)}px Arial, sans-serif`;
+  context.fillText("+447930191457", textX, height * 0.735, textWidth);
 }
 
 function scheduleAudio(context, output, events, shruthi, swaraIntervals, instrument) {

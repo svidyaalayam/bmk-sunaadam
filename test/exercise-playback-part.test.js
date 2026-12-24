@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   buildDefaultRagamPlayback,
   buildTableSchedule,
+  parseCarnaticNotes,
   resolveExerciseDefaultBpm,
+  resolveRepeatDisplayNoteIndex,
 } from "../src/carnatic.js";
 
 test("exercise BPM defaults to 40 when unset and uses valid exercise defaults", () => {
@@ -107,4 +109,45 @@ test("locked-Ragam playback creates both scales at all four tempos with matching
     [true, 160, 2],
   ]);
   assert.equal(schedule[0].subnotes[0], "Sx2");
+});
+
+test("repeat pass maps audio indices onto original display table without dropping start-notes gap", () => {
+  const sections = [{
+    id: 1,
+    title: "Pallavi",
+    notes: parseCarnaticNotes("S+ ; S+* N* P G R ;* S* ; S S ;* R* ; R G ;* G* ;"),
+    startNotesGap: 3,
+    noTalam: false,
+  }];
+  const sequence = [{
+    id: "p1",
+    partKey: "part-1",
+    sectionIds: [1],
+    notesPerBeat: 2,
+    repeatCount: 2,
+  }];
+
+  const expanded = buildTableSchedule(sections, 8, [true, true, true, true], 60, sequence, 1, true);
+  assert.equal(expanded.length, 2);
+  const pass1 = expanded[0];
+  const pass2 = expanded[1];
+
+  // Pass 1 display table starts with 3 ';' gap markers; pass 2 audio has no gap.
+  assert.deepEqual(pass1.displayNotes.slice(0, 4), [";", ";", ";", "S+"]);
+  assert.equal(pass2.notes[0], "S+");
+  assert.deepEqual(pass2.nonRepeatingNoteIndices, []);
+
+  // Pass 2 noteIndex 0 ('S+') must map to index 3 ('S+') on pass 1's preserved display table.
+  assert.equal(
+    resolveRepeatDisplayNoteIndex({
+      noteIndex: 0,
+      notes: pass1.displayNotes,
+      nonRepeatingNoteIndices: pass1.displayNonRepeatingNoteIndices,
+      activePlaybackNotes: pass2.notes,
+      activePlaybackNonRepeatingNoteIndices: pass2.nonRepeatingNoteIndices,
+      audioToDisplayNoteIndices: pass2.audioToDisplayNoteIndices,
+      useOriginalDisplayTable: true,
+    }),
+    3,
+  );
 });

@@ -86,10 +86,31 @@
 .about-contact ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 24px;
+  align-items: center;
+  gap: 10px 16px;
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.about-contact-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid #e2d6c4;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.85);
+}
+
+.about-contact-name {
+  color: #1c1612;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.about-contact-divider {
+  color: #9b8875;
 }
 
 .about-contact a {
@@ -2393,6 +2414,29 @@ button:disabled {
   text-underline-offset: 3px;
 }
 
+.site-contact-person {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid #e2d6c4;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.85);
+}
+
+.site-contact-name {
+  color: #1c1612;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.site-contact-divider {
+  color: #9b8875;
+}
+
 /* Video Recording Save/Discard Modal */
 .modal-backdrop {
   position: fixed;
@@ -3254,6 +3298,10 @@ td {
 
   .site-contact-links {
     align-items: flex-start;
+  }
+
+  .site-contact-person {
+    justify-content: flex-start;
   }
 
   .shruthi-card {
