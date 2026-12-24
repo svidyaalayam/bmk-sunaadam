@@ -1519,3 +1519,9 @@ class TermsAndAccountExpiryTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(reactivated.status_code, 200)
+
+
+class MigrationConsistencyTests(SimpleTestCase):
+    def test_no_pending_model_changes_without_migrations(self):
+        out = StringIO()
+        call_command("makemigrations", check=True, dry_run=True, stdout=out)

@@ -1,4 +1,4 @@
-import { stripGamakamTag } from "./gamakams.js";
+import { resolveNoteGamakamCurve, stripGamakamTag } from "./gamakams.js";
 
 export const DEFAULT_EXERCISES = [
   {
@@ -1247,4 +1247,178 @@ function greatestCommonDivisor(first, second) {
     [a, b] = [b, a % b];
   }
   return a;
+}
+
+/**
+ * Builds Web Audio playback events for an unsaved exercise/section draft.
+ */
+export function buildDraftPlaybackEvents({
+  notes: notesString = "",
+  lyrics: lyricsString = "",
+  gamakam: gamakamString = "",
+  autoSubnotes = "",
+  manualSubnotes = "",
+  swaraIntervals = null,
+  bpm = 60,
+  notesPerBeat = 1,
+  startNoteIndex = 0,
+  noteCount = null,
+  gayakiStyle = true,
+} = {}) {
+  const parsedNotes = parseCarnaticNotes(notesString);
+  if (!parsedNotes.length) {
+    return {
+      events: [],
+      highlightSlots: [],
+      totalDuration: 0,
+      parsedNoteCount: 0,
+      startNoteIndex: 0,
+      endNoteIndex: 0,
+    };
+  }
+
+  const safeBpm = Math.min(300, Math.max(20, Number(bpm) || 60));
+  const safeNotesPerBeat = Math.max(0.5, Number(notesPerBeat) || 1);
+  const secondsPerUnit = 60 / safeBpm / safeNotesPerBeat / 4;
+
+  const parsedLyrics = parseLyrics(lyricsString);
+  const hasLyrics = parsedLyrics.length > 0;
+  const lyrics = hasLyrics ? alignLyricsToNotes(parsedNotes, parsedLyrics) : [];
+  const gamakams = alignGamakamsToNotes(parsedNotes, parseGamakams(gamakamString));
+  const subnotes = resolveEffectiveSubnotes({
+    notes: parsedNotes,
+    autoSubnotes,
+    manualSubnotes,
+  });
+
+  const safeStart = Math.max(
+    0,
+    Math.min(parsedNotes.length - 1, Math.floor(Number(startNoteIndex) || 0)),
+  );
+  const parsedCount = Number(noteCount);
+  const safeEnd = Number.isFinite(parsedCount) && parsedCount > 0
+    ? Math.min(parsedNotes.length, safeStart + Math.floor(parsedCount))
+    : parsedNotes.length;
+
+  let elapsedTime = 0;
+  const scheduledSlots = [];
+  const highlightSlots = [];
+  for (let i = safeStart; i < safeEnd; i += 1) {
+    const note = parsedNotes[i];
+    const duration = noteDurationUnits(note) * secondsPerUnit;
+    scheduledSlots.push({
+      note,
+      index: i,
+      time: elapsedTime,
+      duration,
+      lyricToken: hasLyrics ? (lyrics[i] || "") : "",
+      gamakamToken: gamakams[i] || "",
+      subnoteToken: subnotes[i] || "",
+    });
+    highlightSlots.push({
+      sourceNoteIndex: i,
+      time: elapsedTime,
+    });
+    elapsedTime += duration;
+  }
+
+  let continuationDuration = 0;
+  let continuationSlots = [];
+  const rawNoteEvents = [];
+  for (let idx = scheduledSlots.length - 1; idx >= 0; idx -= 1) {
+    const current = scheduledSlots[idx];
+    if (current.note.startsWith(";")) {
+      continuationDuration += current.duration;
+      continuationSlots.unshift({
+        duration: current.duration,
+        subnoteToken: current.subnoteToken || "",
+      });
+      continue;
+    }
+
+    if (current.note === "," || current.note === "-") {
+      continuationDuration = 0;
+      continuationSlots = [];
+      rawNoteEvents.push({ isRest: true });
+      continue;
+    }
+
+    const totalNoteDuration = current.duration + continuationDuration;
+    const gamakamCurve = resolveNoteGamakamCurve(current.note, current.gamakamToken, true);
+    const expandedSubnotes = expandSubnotesForNoteSlots({
+      note: current.note,
+      slots: [
+        { duration: current.duration, subnoteToken: current.subnoteToken || "" },
+        ...continuationSlots,
+      ],
+      startTime: current.time,
+      swaraIntervals,
+      gamakamCurve,
+    });
+
+    rawNoteEvents.push({
+      isRest: false,
+      note: expandedSubnotes[0].note,
+      time: current.time,
+      duration: totalNoteDuration,
+      sourceNoteIndex: current.index,
+      lyricToken: current.lyricToken,
+      swaraIntervals,
+      gamakamCurve: expandedSubnotes[0].gamakamCurve,
+      expandedSubnotes,
+      legatoNotes: expandedSubnotes.slice(1).map((sub) => ({
+        offsetSec: sub.time - current.time,
+        note: sub.note,
+        duration: sub.duration,
+        swaraIntervals: sub.swaraIntervals,
+        gamakamCurve: sub.gamakamCurve,
+      })),
+    });
+
+    continuationDuration = 0;
+    continuationSlots = [];
+  }
+
+  rawNoteEvents.reverse();
+  const events = [];
+  let activePhraseEvent = null;
+  for (const noteEvent of rawNoteEvents) {
+    if (noteEvent.isRest) {
+      activePhraseEvent = null;
+      continue;
+    }
+    if (gayakiStyle && hasLyrics && noteEvent.lyricToken === "-" && activePhraseEvent) {
+      for (const sub of noteEvent.expandedSubnotes) {
+        activePhraseEvent.legatoNotes.push({
+          offsetSec: sub.time - activePhraseEvent.time,
+          note: sub.note,
+          duration: sub.duration,
+          swaraIntervals: sub.swaraIntervals,
+          gamakamCurve: sub.gamakamCurve,
+        });
+      }
+      activePhraseEvent.duration = (noteEvent.time + noteEvent.duration) - activePhraseEvent.time;
+    } else {
+      const phraseEvent = {
+        note: noteEvent.note,
+        time: noteEvent.time,
+        duration: noteEvent.duration,
+        sourceNoteIndex: noteEvent.sourceNoteIndex,
+        swaraIntervals: noteEvent.swaraIntervals,
+        gamakamCurve: noteEvent.gamakamCurve,
+        legatoNotes: [...noteEvent.legatoNotes],
+      };
+      events.push(phraseEvent);
+      activePhraseEvent = phraseEvent;
+    }
+  }
+
+  return {
+    events,
+    highlightSlots,
+    totalDuration: elapsedTime,
+    parsedNoteCount: parsedNotes.length,
+    startNoteIndex: safeStart,
+    endNoteIndex: safeEnd,
+  };
 }

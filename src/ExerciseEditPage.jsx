@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import AccountMenu from "./AccountMenu";
 import { apiFetch, useAuth } from "./auth";
 import {
   applyRagamSubnotePatterns,
+  buildDraftPlaybackEvents,
   buildSectionAlignmentData,
   reconcileManualSubnotesWithAuto,
   splitSpaceTokens,
   updateAlignedSectionToken,
   updateManualSubnotesToken,
 } from "./carnatic";
+import { CARNATIC_INSTRUMENTS, createCarnaticAudio } from "./carnaticAudio";
 import { formatSelectedRowText, parseHtmlTableRows } from "./htmlImport";
 import { SessionTreeDropdown } from "./SessionTreeDropdown";
+import { SHRUTHI_OPTIONS } from "./shruthiOptions";
 
 function exerciseToDraft(exercise) {
   if (!exercise) return null;
@@ -122,6 +125,16 @@ export default function ExerciseEditPage() {
   const [htmlImportError, setHtmlImportError] = useState("");
   const [savingImportedHtml, setSavingImportedHtml] = useState(false);
 
+  const audioRef = useRef(null);
+  const playbackTimersRef = useRef([]);
+  const [playingTarget, setPlayingTarget] = useState(null);
+  const [playingNoteIndex, setPlayingNoteIndex] = useState(null);
+  const [previewBpm, setPreviewBpm] = useState("60");
+  const [previewInstrument, setPreviewInstrument] = useState("veena");
+  const [previewShruthi, setPreviewShruthi] = useState("normal-C");
+  const [previewFromNote, setPreviewFromNote] = useState("1");
+  const [previewNoteCount, setPreviewNoteCount] = useState("");
+
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
     let cancelled = false;
@@ -179,10 +192,97 @@ export default function ExerciseEditPage() {
   );
 
   const effectiveSectionRagam = useMemo(() => {
-    const targetRagamId = sectionDraft?.ragamId || currentExercise?.ragamId;
+    const targetRagamId = sectionDraft?.ragamId || exerciseDraft?.ragamId || currentExercise?.ragamId;
     if (!targetRagamId) return null;
     return ragams.find((r) => String(r.id) === String(targetRagamId)) || null;
-  }, [ragams, sectionDraft?.ragamId, currentExercise?.ragamId]);
+  }, [ragams, sectionDraft?.ragamId, exerciseDraft?.ragamId, currentExercise?.ragamId]);
+
+  const currentExerciseRagam = useMemo(() => {
+    const targetRagamId = exerciseDraft?.ragamId || currentExercise?.ragamId;
+    if (!targetRagamId) return null;
+    return ragams.find((r) => String(r.id) === String(targetRagamId)) || null;
+  }, [ragams, exerciseDraft?.ragamId, currentExercise?.ragamId]);
+
+  const stopPreviewPlayback = () => {
+    playbackTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    playbackTimersRef.current = [];
+    audioRef.current?.stop();
+    setPlayingTarget(null);
+    setPlayingNoteIndex(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      playbackTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      playbackTimersRef.current = [];
+      audioRef.current?.close();
+    };
+  }, []);
+
+  const playDraftNotes = async (target) => {
+    if (playingTarget === target) {
+      stopPreviewPlayback();
+      return;
+    }
+    stopPreviewPlayback();
+
+    const draft = target === "section" ? sectionDraft : exerciseDraft;
+    const ragam = target === "section" ? effectiveSectionRagam : currentExerciseRagam;
+    if (!draft?.notes?.trim()) return;
+
+    const { events, highlightSlots, totalDuration } = buildDraftPlaybackEvents({
+      notes: draft.notes,
+      lyrics: draft.lyrics,
+      gamakam: draft.gamakam,
+      autoSubnotes: draft.autoSubnotes,
+      manualSubnotes: draft.manualSubnotes,
+      swaraIntervals: ragam?.swaraIntervals || null,
+      bpm: Number(previewBpm) || 60,
+      startNoteIndex: Math.max(0, (Number(previewFromNote) || 1) - 1),
+      noteCount: previewNoteCount.trim() ? Number(previewNoteCount) : null,
+      gayakiStyle: true,
+    });
+    if (!events.length) return;
+
+    if (!audioRef.current) {
+      audioRef.current = createCarnaticAudio();
+    }
+    await audioRef.current.resume();
+    const audioCtx = audioRef.current.getAudioContext();
+    const baseTime = audioCtx.currentTime + 0.05;
+
+    setPlayingTarget(target);
+    const timers = [];
+    for (const ev of events) {
+      audioRef.current.playNote(
+        ev.note,
+        previewShruthi,
+        0.22,
+        ev.swaraIntervals || undefined,
+        previewInstrument,
+        ev.duration,
+        0,
+        baseTime + ev.time,
+        ev.gamakamCurve,
+        ev.legatoNotes?.length ? ev.legatoNotes : null,
+      );
+    }
+    if (target === "section") {
+      for (const slot of highlightSlots) {
+        timers.push(
+          window.setTimeout(() => {
+            setPlayingNoteIndex(slot.sourceNoteIndex);
+          }, Math.max(0, (slot.time + 0.05) * 1000)),
+        );
+      }
+    }
+    timers.push(
+      window.setTimeout(() => {
+        stopPreviewPlayback();
+      }, Math.max(100, (totalDuration + 0.1) * 1000)),
+    );
+    playbackTimersRef.current = timers;
+  };
 
   const sectionAlignment = useMemo(
     () => buildSectionAlignmentData(sectionDraft || {}),
@@ -211,6 +311,10 @@ export default function ExerciseEditPage() {
     setExerciseDraft(exerciseToDraft(currentExercise));
     setExerciseStatus("");
     setExerciseError("");
+    setPreviewBpm(
+      currentExercise?.defaultBpm != null ? String(currentExercise.defaultBpm) : "60",
+    );
+    stopPreviewPlayback();
   }, [currentExercise]);
 
   useEffect(() => {
@@ -245,6 +349,7 @@ export default function ExerciseEditPage() {
     setSectionStatus("");
     setSectionError("");
     setEditingCell(null);
+    stopPreviewPlayback();
   }, [currentSection]);
 
   const commitEditingCell = (cell = editingCell) => {
@@ -546,6 +651,114 @@ export default function ExerciseEditPage() {
     } finally {
       setCreatingSection(false);
     }
+  };
+
+  const renderPreviewControls = (target, hasNotes) => {
+    const isPlayingThis = playingTarget === target;
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          gap: "0.7rem",
+          padding: "0.65rem 0.85rem",
+          marginBottom: "0.9rem",
+          borderRadius: "8px",
+          border: "1px solid rgba(148, 163, 184, 0.4)",
+          background: "#f8fafc",
+        }}
+      >
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={() => playDraftNotes(target)}
+          disabled={!hasNotes}
+          style={{
+            background: isPlayingThis ? "#fee2e2" : undefined,
+            borderColor: isPlayingThis ? "#ef4444" : undefined,
+            color: isPlayingThis ? "#b91c1c" : undefined,
+            fontWeight: 600,
+          }}
+        >
+          {isPlayingThis ? "Stop" : "Play Notes"}
+        </button>
+
+        <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
+          <span>From #</span>
+          <input
+            type="number"
+            min={1}
+            value={previewFromNote}
+            onChange={(e) => setPreviewFromNote(e.target.value)}
+            style={{ ...inputStyle, width: "4.5rem", padding: "0.3rem 0.45rem" }}
+            aria-label="Preview from note number"
+          />
+        </label>
+
+        <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
+          <span>Notes Count</span>
+          <input
+            type="number"
+            min={1}
+            placeholder="All"
+            value={previewNoteCount}
+            onChange={(e) => setPreviewNoteCount(e.target.value)}
+            style={{ ...inputStyle, width: "5rem", padding: "0.3rem 0.45rem" }}
+            aria-label="Number of notes to preview"
+          />
+        </label>
+
+        <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
+          <span>BPM</span>
+          <input
+            type="number"
+            min={20}
+            max={300}
+            value={previewBpm}
+            onChange={(e) => setPreviewBpm(e.target.value)}
+            style={{ ...inputStyle, width: "4.5rem", padding: "0.3rem 0.45rem" }}
+            aria-label="Preview BPM"
+          />
+        </label>
+
+        <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
+          <span>Instrument</span>
+          <select
+            value={previewInstrument}
+            onChange={(e) => setPreviewInstrument(e.target.value)}
+            style={{ ...inputStyle, padding: "0.3rem 0.45rem" }}
+            aria-label="Preview instrument"
+          >
+            {CARNATIC_INSTRUMENTS.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label style={{ ...fieldLabelStyle, fontSize: "0.8rem" }}>
+          <span>Shruthi</span>
+          <select
+            value={previewShruthi}
+            onChange={(e) => setPreviewShruthi(e.target.value)}
+            style={{ ...inputStyle, padding: "0.3rem 0.45rem" }}
+            aria-label="Preview shruthi"
+          >
+            {SHRUTHI_OPTIONS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.notes.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {group.label === "Normal" ? opt.label : `${opt.label} (${group.label})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      </div>
+    );
   };
 
   if (loading || user?.role !== "admin") {
@@ -940,6 +1153,8 @@ export default function ExerciseEditPage() {
                                 const cellText = row.values.length ? row.values[colIdx] : "";
                                 const isEditing =
                                   !row.readOnly && editingCell?.rowKey === row.key && editingCell?.colIdx === colIdx;
+                                const isPlayingCol =
+                                  playingTarget === "section" && playingNoteIndex === colIdx;
                                 return (
                                   <td
                                     key={colIdx}
@@ -965,7 +1180,11 @@ export default function ExerciseEditPage() {
                                       whiteSpace: "nowrap",
                                       cursor: "pointer",
                                       minWidth: "2.6rem",
-                                      background: isEditing ? "#eff6ff" : "transparent",
+                                      background: isEditing
+                                        ? "#eff6ff"
+                                        : isPlayingCol
+                                          ? "#fef08a"
+                                          : "transparent",
                                     }}
                                   >
                                     {isEditing ? (
@@ -1017,6 +1236,8 @@ export default function ExerciseEditPage() {
                     </p>
                   )}
                 </div>
+
+                {renderPreviewControls("section", Boolean(sectionDraft.notes.trim()))}
 
                 <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
                   <button type="submit" className="primary-btn" disabled={savingSection}>
@@ -1278,6 +1499,8 @@ export default function ExerciseEditPage() {
                     />
                   </label>
                 </div>
+
+                {renderPreviewControls("exercise", Boolean(exerciseDraft.notes.trim()))}
 
                 <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
                   <button type="submit" className="primary-btn" disabled={savingExercise}>

@@ -64,6 +64,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python manage.py migrate --check && python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/curriculum/')\""]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
     volumes:
       - ./backend:/app
       - practice_recordings:/app/media
@@ -73,6 +79,8 @@ services:
     build: ./backend
     command: ["celery", "-A", "config", "worker", "--loglevel=info", "--concurrency=2"]
     environment:
+      RUN_MIGRATIONS: "0"
+      RUN_SEED: "0"
       DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-change-me}
       MEDIA_STORAGE_BACKEND: ${MEDIA_STORAGE_BACKEND:-local}
@@ -93,6 +101,8 @@ services:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      backend:
         condition: service_healthy
     volumes:
       - ./backend:/app
