@@ -21,6 +21,7 @@ import {
   resolveEffectiveSubnotes,
   expandSubnotesForNoteSlots,
   parseCarnaticNotes,
+  resolveBeatImageNumber,
   resolveExerciseDefaultBpm,
   resolveRepeatDisplayNoteIndex,
 } from "./carnatic";
@@ -2626,9 +2627,14 @@ export default function CarnaticPage() {
   const currentBeatProgress = isPlaybackAnimating
     ? getPlaybackBeatProgress(playbackSchedule, playbackTime, activePlaybackBpm)
     : 0;
-  const currentBeatImageNumber = Number.isFinite(currentBeatNumber) && currentBeatProgress >= 0.9
-    ? 9
-    : currentBeatNumber;
+  const currentBeatImageNumber = currentPlaybackPosition?.noTalam
+    ? null
+    : resolveBeatImageNumber(
+      activeBeatNumbers,
+      currentBeatCount !== null ? currentBeatCount - 1 : null,
+      currentBeatProgress,
+      currentBeatNumber,
+    );
   const selectedTeachingClass = musicClassData.classes.find(
     (item) => String(item.id) === String(selectedTeachingClassId),
   ) || null;

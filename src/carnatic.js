@@ -965,6 +965,39 @@ export function getSourceNoteIndex(noteIndex, notes, nonRepeatingNoteIndices = [
   return repeatedSourceIndices[repeatedIndex];
 }
 
+export function resolveBeatImageNumber(
+  beatNumbers = [],
+  beatIndex = null,
+  progress = 0,
+  fallbackBeatNumber = null,
+) {
+  if (beatIndex === null || beatIndex < 0 || !Number.isFinite(beatIndex)) {
+    if (Number.isFinite(fallbackBeatNumber) && fallbackBeatNumber >= 0) {
+      return progress >= 0.9 ? 9 : fallbackBeatNumber;
+    }
+    return null;
+  }
+  if (!Array.isArray(beatNumbers) || beatNumbers.length === 0) {
+    if (Number.isFinite(fallbackBeatNumber) && fallbackBeatNumber >= 0) {
+      return progress >= 0.9 ? 9 : fallbackBeatNumber;
+    }
+    return null;
+  }
+  const len = beatNumbers.length;
+  const idx = ((Math.floor(beatIndex) % len) + len) % len;
+  const nextRaw = Number(beatNumbers[(idx + 1) % len]);
+  if (progress >= 0.9 && nextRaw !== -1) {
+    return 9;
+  }
+  for (let offset = 0; offset < len; offset += 1) {
+    const candidate = Number(beatNumbers[(idx - offset + len) % len]);
+    if (Number.isFinite(candidate) && candidate >= 0) {
+      return candidate;
+    }
+  }
+  return 0;
+}
+
 export function getTalamBeatPosition(playbackTime, beats, beatNumbers = [], bpm = 60) {
   if (playbackTime < 0 || beats < 1 || bpm <= 0) return null;
   const beatDuration = 60 / bpm;

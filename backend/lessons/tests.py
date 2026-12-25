@@ -1641,3 +1641,24 @@ class AdminExerciseCloneAndPlaybackPartTests(TestCase):
         )
         self.assertEqual(del_resp.status_code, 200)
         self.assertFalse(ExercisePlaybackPart.objects.filter(id=new_part_id).exists())
+
+
+class TalamBeatNumberTests(TestCase):
+    def test_talam_allows_minus_one_hold_value_and_rejects_out_of_range(self):
+        talam = Talam(
+            name="Held Talam",
+            beats=4,
+            beat_groups="1,1,1,1",
+            beat_numbers="0,-1,6,-1",
+        )
+        talam.full_clean()
+        self.assertEqual(talam.beat_number_list(), [0, -1, 6, -1])
+
+        invalid_talam = Talam(
+            name="Invalid Held Talam",
+            beats=4,
+            beat_groups="1,1,1,1",
+            beat_numbers="0,-2,6,7",
+        )
+        with self.assertRaises(ValidationError):
+            invalid_talam.beat_number_list()

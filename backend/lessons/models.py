@@ -70,7 +70,7 @@ class Talam(models.Model):
     beat_numbers = models.CharField(
         max_length=128,
         default="0,1,2,3,0,6,0,6",
-        help_text="Comma-separated numbers, one per beat. Allowed values: 0 to 6.",
+        help_text="Comma-separated numbers, one per beat. Allowed values: 0 to 6, or -1 to hold the previous beat's image.",
     )
 
     class Meta:
@@ -83,8 +83,8 @@ class Talam(models.Model):
         values = [value.strip() for value in self.beat_numbers.split(",") if value.strip()]
         if len(values) != self.beats:
             raise ValidationError({"beat_numbers": f"Enter exactly {self.beats} comma-separated values."})
-        if any(value not in {"0", "1", "2", "3", "4", "5", "6"} for value in values):
-            raise ValidationError({"beat_numbers": "Every beat number must be between 0 and 6."})
+        if any(value not in {"-1", "0", "1", "2", "3", "4", "5", "6"} for value in values):
+            raise ValidationError({"beat_numbers": "Every beat number must be between 0 and 6, or -1 to hold the previous image."})
         return [int(value) for value in values]
 
     def beat_group_list(self):

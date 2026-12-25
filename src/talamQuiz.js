@@ -1,3 +1,5 @@
+import { resolveBeatImageNumber } from "./carnatic.js";
+
 export const SAPTA_TALAMS = [
   { id: "dhruva", name: "Dhruva", angas: ["laghu", "drutam", "laghu", "laghu"] },
   { id: "matya", name: "Matya", angas: ["laghu", "drutam", "laghu"] },
@@ -92,6 +94,6 @@ export function getTalamAnimationFrame(question, elapsedMs, beatDurationMs = 700
     beatCount: beatIndex + 1,
     totalBeats: question.beatNumbers.length,
     progress,
-    imageNumber: progress >= 0.9 ? 9 : question.beatNumbers[beatIndex],
+    imageNumber: resolveBeatImageNumber(question.beatNumbers, beatIndex, progress),
   };
 }

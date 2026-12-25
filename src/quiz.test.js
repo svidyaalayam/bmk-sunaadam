@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { resolveBeatImageNumber } from "./carnatic.js";
 import { ALL_MELAKARTAS } from "./melakartaData.js";
 import {
   createNoteQuizQuestion,
@@ -165,4 +166,33 @@ test("Talam animation displays the count, wraps, and lifts the hand before chang
   assert.equal(getTalamAnimationFrame(question, 630).imageNumber, 9);
   assert.equal(getTalamAnimationFrame(question, 700).beatCount, 2);
   assert.equal(getTalamAnimationFrame(question, 2100).beatCount, 1);
+});
+
+test("resolveBeatImageNumber and Talam animation hold the previous image and skip lift on -1 beats", () => {
+  const beatNumbers = [0, -1, 6, -1];
+
+  // Beat 0 (0) -> next beat is -1, so do not lift at progress >= 0.9
+  assert.equal(resolveBeatImageNumber(beatNumbers, 0, 0), 0);
+  assert.equal(resolveBeatImageNumber(beatNumbers, 0, 0.95), 0);
+
+  // Beat 1 (-1) -> holds beat 0's image (0); next beat is 6, so lift (9) at progress >= 0.9
+  assert.equal(resolveBeatImageNumber(beatNumbers, 1, 0.2), 0);
+  assert.equal(resolveBeatImageNumber(beatNumbers, 1, 0.95), 9);
+
+  // Beat 2 (6) -> next beat is -1, so stay on 6
+  assert.equal(resolveBeatImageNumber(beatNumbers, 2, 0.95), 6);
+
+  // Beat 3 (-1) -> holds 6; wraps to beat 0 (0), so lift (9) at progress >= 0.9
+  assert.equal(resolveBeatImageNumber(beatNumbers, 3, 0.1), 6);
+  assert.equal(resolveBeatImageNumber(beatNumbers, 3, 0.95), 9);
+
+  // All -1 fallback stays on 0 and never lifts
+  assert.equal(resolveBeatImageNumber([-1, -1], 0, 0.95), 0);
+
+  // Works through getTalamAnimationFrame as well
+  const customQuestion = { beatNumbers };
+  assert.equal(getTalamAnimationFrame(customQuestion, 630).imageNumber, 0);
+  assert.equal(getTalamAnimationFrame(customQuestion, 700).imageNumber, 0);
+  assert.equal(getTalamAnimationFrame(customQuestion, 1330).imageNumber, 9);
+  assert.equal(getTalamAnimationFrame(customQuestion, 1400).imageNumber, 6);
 });
