@@ -5070,9 +5070,11 @@ function buildScheduledAudioEvents(
         completeTalamWithEmptyNotes,
         table.nonRepeatingNoteIndices || [],
       );
-    const displayRows = getTableDisplayRows(table);
     const secondsPerBeat = 60 / bpm;
     const secondsPerUnit = secondsPerBeat / notesPerBeat / 4;
+    const unitsPerBeat = Math.round(notesPerBeat * 4);
+    const talamUnits = beats * unitsPerBeat;
+    const startPhaseUnits = table.startPhaseUnits || 0;
     const allNotes = rows.flat(2);
     let elapsedUnits = 0;
     let noteIndex = 0;
@@ -5088,11 +5090,17 @@ function buildScheduledAudioEvents(
           const noteStartTime = tableStartTime + elapsedUnits * secondsPerUnit;
           if (noteStartTime >= tableStartTime + tableDuration) break;
 
-          const displayPos = getDisplayPositionForTableNote(table, displayRows, noteIndex);
-          const activeRowIndex = displayPos?.rowIndex ?? rowIndex;
-          const activeBeatIndex = displayPos?.beatIndex ?? beatIndex;
+          const talamUnitOffset = startPhaseUnits + elapsedUnits;
+          const activeRowIndex = !noTalam && talamUnits > 0
+            ? Math.floor(talamUnitOffset / talamUnits)
+            : rowIndex;
+          const activeBeatIndex = !noTalam && beats > 0 && unitsPerBeat > 0
+            ? Math.floor(talamUnitOffset / unitsPerBeat) % beats
+            : beatIndex;
           const cellKey = `${tableIndex}-${activeRowIndex}-${activeBeatIndex}`;
-          const beatStart = !noTalam && cellKey !== prevCellKey;
+          const beatStart = !noTalam && (
+            unitsPerBeat > 0 ? talamUnitOffset % unitsPerBeat === 0 : cellKey !== prevCellKey
+          );
           prevCellKey = cellKey;
 
           const isContinuation = note.startsWith(";");
@@ -5254,10 +5262,15 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
         notesPerBeat,
       );
       if (!current) return null;
-      const displayRows = getTableDisplayRows(table);
-      const displayPos = getDisplayPositionForTableNote(table, displayRows, current.noteIndex);
-      const activeRowIndex = displayPos?.rowIndex ?? current.rowIndex;
-      const activeBeatIndex = displayPos?.beatIndex ?? current.beatIndex;
+      const unitsPerBeat = Math.round(notesPerBeat * 4);
+      const talamUnits = beats * unitsPerBeat;
+      const talamUnitOffset = (table.startPhaseUnits || 0) + (current.elapsedUnits || 0);
+      const activeRowIndex = !noTalam && talamUnits > 0
+        ? Math.floor(talamUnitOffset / talamUnits)
+        : current.rowIndex;
+      const activeBeatIndex = !noTalam && beats > 0 && unitsPerBeat > 0
+        ? Math.floor(talamUnitOffset / unitsPerBeat) % beats
+        : current.beatIndex;
       const beatInCycle = activeBeatIndex % beats;
       const rawBeatNumber = beatNumbers.length
         ? beatNumbers[beatInCycle % beatNumbers.length]
@@ -5271,7 +5284,9 @@ function getPlaybackNotePosition(tableSchedule, beatNumbers, beatGroups, playbac
         beatCount: noTalam ? null : beatInCycle + 1,
         duration: (secondsPerBeat / notesPerBeat)
           * current.durationUnits / 4,
-        beatStart: !noTalam && (displayPos ? displayPos.noteIndexInCell === 0 : current.noteIndexInCell === 0),
+        beatStart: !noTalam && (
+          unitsPerBeat > 0 ? talamUnitOffset % unitsPerBeat === 0 : current.noteIndexInCell === 0
+        ),
         beatGroupStart: !noTalam && isBeatGroupStart(
           activeBeatIndex,
           beats,
@@ -5321,50 +5336,18 @@ function getPlaybackBeatProgress(tableSchedule, playbackTime, bpm) {
       && playbackTime < entry.tableStartTime + entry.duration * (entry.repeatCount || 1),
   );
   const table = tableSchedule[tableIndex];
-  if (!table) return 0;
-  if (table.noTalam) return 0;
+  if (!table || table.noTalam) return 0;
   const activeBpm = table.bpm || bpm;
   const secondsPerBeat = 60 / activeBpm;
-  const secondsPerUnit = secondsPerBeat / table.notesPerBeat / 4;
-  const rows = buildTalamRows(
-    table.notes,
-    table.beats,
-    table.notesPerBeat,
-    table.cyclesPerRow,
-    table.repeatToCompleteTalam ?? true,
-    table.completeTalamWithEmptyNotes ?? false,
-    table.nonRepeatingNoteIndices || [],
-  );
-  const displayRows = getTableDisplayRows(table);
   const localTime = Math.max(0, playbackTime - table.tableStartTime);
-  const current = getTableNotePosition(rows, localTime, secondsPerBeat, table.notesPerBeat);
-  if (!current) return (localTime % secondsPerBeat) / secondsPerBeat;
-
-  const currentDisplayPos = getDisplayPositionForTableNote(table, displayRows, current.noteIndex);
-  if (!currentDisplayPos) return (localTime % secondsPerBeat) / secondsPerBeat;
-  const targetCellKey = `${currentDisplayPos.rowIndex}-${currentDisplayPos.beatIndex}`;
-
-  const allNotes = rows.flat(2);
-  let elapsedUnits = 0;
-  let cellStartTime = null;
-  let cellEndTime = null;
-  for (let noteIndex = 0; noteIndex < allNotes.length; noteIndex += 1) {
-    const units = noteDurationUnits(allNotes[noteIndex]);
-    const displayPos = getDisplayPositionForTableNote(table, displayRows, noteIndex);
-    const cellKey = displayPos ? `${displayPos.rowIndex}-${displayPos.beatIndex}` : null;
-    if (cellKey === targetCellKey) {
-      if (cellStartTime === null) cellStartTime = elapsedUnits * secondsPerUnit;
-      cellEndTime = (elapsedUnits + units) * secondsPerUnit;
-    } else if (cellStartTime !== null) {
-      break;
-    }
-    elapsedUnits += units;
-  }
-
-  if (cellStartTime === null || cellEndTime === null || cellEndTime <= cellStartTime) {
+  const unitsPerBeat = Math.round((table.notesPerBeat || 1) * 4);
+  if (unitsPerBeat <= 0) {
     return (localTime % secondsPerBeat) / secondsPerBeat;
   }
-  return Math.max(0, Math.min(1, (localTime - cellStartTime) / (cellEndTime - cellStartTime)));
+  const secondsPerUnit = secondsPerBeat / table.notesPerBeat / 4;
+  const phaseSeconds = ((table.startPhaseUnits || 0) % unitsPerBeat) * secondsPerUnit;
+  const beatDuration = unitsPerBeat * secondsPerUnit;
+  return ((localTime + phaseSeconds) % beatDuration) / beatDuration;
 }
 
 function getTalamTimeAtTablePosition(tableSchedule, tableIndex, playbackTime) {
@@ -5426,6 +5409,7 @@ function getTableNotePosition(rows, localPlaybackTime, secondsPerBeat, notesPerB
             noteIndexInCell,
             rowIndex,
             beatIndex,
+            elapsedUnits,
             durationUnits,
             slotIndices,
             slotUnits,
@@ -5671,7 +5655,7 @@ function NoteTable({
         activePlaybackNotes,
         activePlaybackNonRepeatingNoteIndices,
         audioToDisplayNoteIndices: activeAudioToDisplayNoteIndices,
-        useOriginalDisplayTable: !swapTablePerPass && (activePlaybackPassIndex > 0 || loopIteration > 0),
+        useOriginalDisplayTable: !swapTablePerPass,
       })
       : isRepeatingWithoutGap
         ? (() => {

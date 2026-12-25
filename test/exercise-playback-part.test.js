@@ -151,3 +151,57 @@ test("repeat pass maps audio indices onto original display table without droppin
     3,
   );
 });
+
+test("second playback part first pass maps audio indices onto its display table when phase skips gap", () => {
+  const sections = [
+    {
+      id: 1,
+      title: "Section 1",
+      notes: parseCarnaticNotes("S+ ; S+* N* P G R ;* S* ; S S ;* R* ; R G ;* G* ;"),
+      startNotesGap: 3,
+      noTalam: false,
+    },
+    {
+      id: 2,
+      title: "Section 2",
+      notes: parseCarnaticNotes("S+ ; S+* N* P G R ;* S* ; S S ;* R* ; R G ;* G* ;"),
+      startNotesGap: 3,
+      noTalam: false,
+    },
+  ];
+  const sequence = [
+    { id: "p1", partKey: "part-1", sectionIds: [1], notesPerBeat: 2, repeatCount: 1 },
+    { id: "p2", partKey: "part-2", sectionIds: [2], notesPerBeat: 2, repeatCount: 2 },
+  ];
+
+  const displaySchedule = buildTableSchedule(sections, 8, [true, true, true, true], 60, sequence, 1, false, true, false, [], {}, false);
+  const playbackSchedule = buildTableSchedule(sections, 8, [true, true, true, true], 60, sequence, 1, true, true, false, [], {}, true);
+
+  const part2Display = displaySchedule[1];
+  const part2Pass1 = playbackSchedule[1];
+
+  // Display table for Playback-2 starts with 3 ';' gap markers
+  assert.deepEqual(part2Display.displayNotes.slice(0, 4), [";", ";", ";", "S+"]);
+  // Playback-2's 1st pass audio starts directly on S+ because phase from Playback-1 already covers the gap
+  assert.equal(part2Pass1.notes[0], "S+");
+  assert.deepEqual(part2Pass1.nonRepeatingNoteIndices, []);
+  // Playback-2's 1st pass starts at Talam phase = 12 units (4th position, Beat 2 in 2-notes/beat),
+  // so Talam beat hand and bell stay aligned to the 4th position rather than resetting to Beat 1.
+  assert.equal(playbackSchedule[0].startPhaseUnits, 0);
+  assert.equal(part2Pass1.startPhaseUnits, 12);
+  assert.equal(playbackSchedule[2].startPhaseUnits, 12);
+
+  // Even on Playback-2's 1st pass, audio noteIndex 0 ('S+') must map to display index 3 ('S+')
+  assert.equal(
+    resolveRepeatDisplayNoteIndex({
+      noteIndex: 0,
+      notes: part2Display.displayNotes,
+      nonRepeatingNoteIndices: part2Display.displayNonRepeatingNoteIndices,
+      activePlaybackNotes: part2Pass1.notes,
+      activePlaybackNonRepeatingNoteIndices: part2Pass1.nonRepeatingNoteIndices,
+      audioToDisplayNoteIndices: part2Pass1.audioToDisplayNoteIndices,
+      useOriginalDisplayTable: true,
+    }),
+    3,
+  );
+});

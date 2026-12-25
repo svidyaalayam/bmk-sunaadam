@@ -1582,6 +1582,18 @@ def _parse_non_negative_int(value, field_name):
     return parsed, None
 
 
+def _parse_optional_int(value, field_name, min_val=0):
+    if value in (None, ""):
+        return None, None
+    try:
+        parsed = int(value)
+    except (ValueError, TypeError):
+        return None, JsonResponse({"error": f"{field_name} must be an integer."}, status=400)
+    if min_val is not None and parsed < min_val:
+        return None, JsonResponse({"error": f"{field_name} must be {min_val} or greater."}, status=400)
+    return parsed, None
+
+
 def admin_update_exercise(request, exercise_id):
     if request.method not in {"PATCH", "PUT"}:
         return JsonResponse({"error": "Method not allowed."}, status=405)
@@ -1989,8 +2001,13 @@ def admin_update_playback_part(request, exercise_id, part_id):
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
     if request.method == "DELETE":
-        if not request.user.is_authenticated or not request.user.is_staff:
-            return JsonResponse({"error": "Admin access required."}, status=403)
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Sign in to edit exercises."}, status=401)
+        inactive_resp = _ensure_active_authenticated(request)
+        if inactive_resp:
+            return inactive_resp
+        if user_role(request.user) != UserProfile.Role.ADMIN:
+            return JsonResponse({"error": "Only admin users can edit exercises."}, status=403)
         part = ExercisePlaybackPart.objects.select_related("exercise").filter(
             id=part_id,
             exercise_id=exercise_id,

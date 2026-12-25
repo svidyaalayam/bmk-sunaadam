@@ -1028,6 +1028,7 @@ export function buildTableSchedule(
         const generatedEntries = [];
 
         for (let repeatIndex = 0; repeatIndex < repetitions; repeatIndex += 1) {
+          const entryStartPhaseUnits = noTalam ? 0 : Math.round(phase * talamUnits);
           const content = buildSectionSequenceContent(
             selectedSections,
             noTalam ? 0 : phase,
@@ -1076,6 +1077,7 @@ export function buildTableSchedule(
             notesPerBeat,
             repeatCount: expandRepeats ? 1 : repeatCount,
             noTalam,
+            startPhaseUnits: entryStartPhaseUnits,
             displaySections: noTalam && selectedSections.length > 1
               ? content.sectionSlices
               : null,
@@ -1116,6 +1118,7 @@ export function buildTableSchedule(
         const talamUnits = section.noTalam
           ? null
           : beats * Math.round(notesPerBeat * 4);
+        const entryStartPhaseUnits = section.noTalam ? 0 : Math.round(phase * talamUnits);
         const content = buildSectionSequenceContent(
           [section],
           section.noTalam ? 0 : phase,
@@ -1149,6 +1152,7 @@ export function buildTableSchedule(
           tableIndex,
           partKey,
           noTalam: Boolean(section.noTalam),
+          startPhaseUnits: entryStartPhaseUnits,
         };
       });
     });
@@ -1223,6 +1227,7 @@ export function buildTableSchedule(
       repeatToCompleteTalam: noTalam ? false : repeatToCompleteTalam,
       completeTalamWithEmptyNotes: noTalam ? false : completeTalamWithEmptyNotes,
       talamStartTime,
+      startPhaseUnits: entry.startPhaseUnits || 0,
       displaySections: entry.displaySections || null,
     };
     if (!isExcluded) {
